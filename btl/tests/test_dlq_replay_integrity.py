@@ -51,3 +51,32 @@ def test_integration_replay_surfaces_broker_failure_instead_of_offline_success(m
     monkeypatch.setattr(StreamProducer,'_init_producer',offline_or_outage)
     with pytest.raises(RuntimeError,match='broker unavailable'):
         replay_dlq_messages(dry_run=False)
+
+
+@pytest.mark.parametrize('redact,expected', [(False, 1), (True, 2)])
+def test_keyless_replay_has_same_eligibility_in_dry_run_and_live(monkeypatch, redact, expected):
+    monkeypatch.setenv('PII_HASH_KEY', '')
+    storage.write_json('quarantine/fixed.json', [
+        dict(review(), user_id='invented-raw-id'), dict(review(), review_id='r2'),
+    ])
+    sent = []
+
+    class AcknowledgingProducer:
+        def __init__(self, *, enable_offline_buffer):
+            assert not enable_offline_buffer
+
+        def send_message(self, **kwargs):
+            sent.append(kwargs['value'])
+            return None, {'status': 'DELIVERED'}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('scripts.replay_dlq.StreamProducer', AcknowledgingProducer)
+    dry = replay_dlq_messages(dry_run=True, remove_user_id=redact)
+    assert not sent
+    settings.set_runtime_mode('integration')
+    live = replay_dlq_messages(remove_user_id=redact)
+    assert dry['eligible'] == live['eligible'] == live['replayed'] == expected
+    assert dry['failure_reasons'] == live['failure_reasons'] == ({} if redact else {'identity_key_missing': 1})
+    assert all(row['user_id'] == 'anon_redacted' for row in sent)

@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 from ingestion.crawler.base import BaseEcommerceCrawler
+from ingestion.identity import make_web_review_id
 from ingestion.privacy import anonymize_user_id, sanitize_record_pii
 
 
@@ -136,11 +137,11 @@ class UniversalProductScraper(BaseEcommerceCrawler):
                 user_id = anonymize_user_id(author, remove=self.remove_user_id)
                 text = str(rv.get('reviewBody') or rv.get('description') or '')
                 date = rv.get('datePublished')
-                fingerprint = json.dumps([product_id, user_id, text, date, raw_rating], ensure_ascii=False, sort_keys=True)
-                rev_id = rv.get('@id') or rv.get('review_id') or 'web_rv_' + hashlib.sha256(fingerprint.encode()).hexdigest()[:24]
+                rating_value = _number(raw_rating)
+                rev_id = rv.get('@id') or rv.get('review_id') or make_web_review_id(product_id, text, date, rating_value)
                 record = {
                     'review_id': str(rev_id), 'product_id': product_id, 'user_id': user_id,
-                    'rating': _number(raw_rating), 'rating_raw': raw_rating,
+                    'rating': rating_value, 'rating_raw': raw_rating,
                     'review_title': str(rv.get('name') or ''), 'review_text': text,
                     'review_date': date, 'created_at': date,
                     'verified_purchase': _boolean(rv.get('verified_purchase')),

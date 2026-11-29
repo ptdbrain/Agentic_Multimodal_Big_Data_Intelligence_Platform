@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 from config.settings import settings
 from data.schemas.validator import SchemaValidator
-from ingestion.privacy import sanitize_record_pii
+from ingestion.privacy import IdentityKeyMissing, sanitize_record_pii
 from kafka.producers.stream_producer import StreamProducer
 from spark.etl.normalizer import EntityNormalizer
 from storage.storage_manager import storage
@@ -49,7 +49,9 @@ def _schema(row):
     return None
 
 
-def replay_dlq_messages(max_records: int = 100, dry_run: bool = False) -> Dict[str, Any]:
+def replay_dlq_messages(
+    max_records: int = 100, dry_run: bool = False, remove_user_id: bool = False,
+) -> Dict[str, Any]:
     """Count eligibility in dry-run; otherwise require real acknowledged Kafka delivery.
 
     Parse/storage/delivery failures propagate. Existing quarantine remains intact;
@@ -63,6 +65,7 @@ def replay_dlq_messages(max_records: int = 100, dry_run: bool = False) -> Dict[s
                     for path in storage.list_objects(prefix) if path.endswith(('.json','.parquet'))})
     inspected = eligible = replayed = failed = 0
     eligible_topics = Counter()
+    failure_reasons = Counter()
     producer = None
     try:
         for path in paths:
@@ -79,7 +82,17 @@ def replay_dlq_messages(max_records: int = 100, dry_run: bool = False) -> Dict[s
                 inspected += 1
                 row = _payload(item)
                 schema = _schema(row) if row is not None else None
-                valid = bool(schema) and SchemaValidator.validate_record(row,schema)[0]
+                if schema is None:
+                    failed += 1
+                    failure_reasons['unknown_schema'] += 1
+                    continue
+                try:
+                    row = sanitize_record_pii(row, remove_user_id=remove_user_id)
+                except IdentityKeyMissing:
+                    failed += 1
+                    failure_reasons['identity_key_missing'] += 1
+                    continue
+                valid = SchemaValidator.validate_record(row, schema)[0]
                 if valid and schema != 'article':
                     normalized = EntityNormalizer.normalize_record(row,{'review':'reviews','product':'products','price':'prices'}[schema])
                     valid = normalized['normalization_status'] == 'valid'
@@ -89,6 +102,7 @@ def replay_dlq_messages(max_records: int = 100, dry_run: bool = False) -> Dict[s
                     valid = quality['records_valid'] == 1
                 if not valid:
                     failed += 1
+                    failure_reasons['invalid_record'] += 1
                     continue
                 topic = getattr(settings.kafka,'topic_' + {'review':'reviews','product':'products','price':'prices','article':'articles'}[schema])
                 eligible += 1
@@ -97,7 +111,6 @@ def replay_dlq_messages(max_records: int = 100, dry_run: bool = False) -> Dict[s
                     continue
                 if producer is None:
                     producer = StreamProducer(enable_offline_buffer=False)
-                row = sanitize_record_pii(row)
                 if row.get('acquisition_method') in ('live','snapshot_replay'):
                     row['original_acquisition_method'] = row.get('original_acquisition_method',row['acquisition_method'])
                     row['acquisition_method'] = 'snapshot_replay'
@@ -111,7 +124,7 @@ def replay_dlq_messages(max_records: int = 100, dry_run: bool = False) -> Dict[s
         if producer is not None:
             producer.close()
     result = {'inspected':inspected,'eligible':eligible,'replayed':replayed,'failed':failed,
-              'eligible_by_topic':dict(eligible_topics),'dry_run':dry_run,
+              'eligible_by_topic':dict(eligible_topics),'failure_reasons':dict(failure_reasons),'dry_run':dry_run,
               'transport':'none' if dry_run else 'real_kafka',
               'boundary':'Lake JSON/Parquet quarantine and lake-exported DLQ only; Kafka-only DLQ is not scanned'}
     print(json.dumps(result,indent=2))
@@ -122,5 +135,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--max',type=int,default=100,help='Maximum records to inspect across all objects')
     parser.add_argument('--dry-run',action='store_true',help='Inspect eligibility without publishing')
+    parser.add_argument('--redact-user-ids', action='store_true', help='Discard reviewer IDs instead of hashing them')
     args = parser.parse_args()
-    replay_dlq_messages(max_records=args.max,dry_run=args.dry_run)
+    replay_dlq_messages(max_records=args.max, dry_run=args.dry_run, remove_user_id=args.redact_user_ids)

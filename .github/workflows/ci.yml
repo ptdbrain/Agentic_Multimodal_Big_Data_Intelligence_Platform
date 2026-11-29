@@ -2,10 +2,14 @@ name: SentinelAI Big Data CI Pipeline
 
 on:
   push:
-    branches: [ main, master, "refactor/**" ]
+    branches: [ main, master, "feat/**", "fix/**", "refactor/**" ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+env:
+  # CI only handles synthetic records; real collection uses a private key outside the repository.
+  PII_HASH_KEY: ci-synthetic-records-only-not-a-secret
 
 defaults:
   run:
@@ -260,7 +264,6 @@ jobs:
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__EXECUTE_TASKS_NEW_PYTHON_INTERPRETER: "true"
       SENTINEL_AIRFLOW_DISPOSABLE_METADATA: "true"
-      PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/sentinel-airflow.xml
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow_test_password@localhost:5432/airflow_test
       RUNTIME_MODE: test
       SPARK_MASTER: local[2]
@@ -286,7 +289,7 @@ jobs:
           echo "SOURCE_REVIEWS_PATH=/tmp/sentinel-airflow-input/reviews.json" >> "$GITHUB_ENV"
           echo "SOURCE_PRICES_PATH=/tmp/sentinel-airflow-input/prices.json" >> "$GITHUB_ENV"
           airflow db migrate
-      - run: pytest tests/integration/test_airflow_execution.py -v
+      - run: pytest tests/integration/test_airflow_execution.py -v --junitxml="$RUNNER_TEMP/sentinel-airflow.xml"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

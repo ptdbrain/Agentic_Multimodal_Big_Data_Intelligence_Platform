@@ -44,6 +44,30 @@ def test_monitoring_coverage_uses_all_configured_docker_jobs_and_counts_missing_
     assert "sentinel-platform" in expected_jobs(root / "monitoring/prometheus-operations.yml")
 
 
+def test_long_monitoring_history_is_queried_without_gaps_or_shifted_minutes(monkeypatch):
+    import io
+    import json
+    from urllib.parse import parse_qs, urlsplit
+    from scripts import verify_source_acceptance as acceptance
+
+    calls = []
+
+    def query(url, *, timeout):
+        args = parse_qs(urlsplit(url).query)
+        start, end = (float(args[key][0]) for key in ('start', 'end'))
+        points = round((end - start) / 60) + 1
+        assert points <= 10000
+        calls.append((start, points))
+        values = [[start + 60 * i, '1'] for i in range(points - 1)]
+        return io.StringIO(json.dumps({'data': {'result': [{'metric': {'job': 'test'}, 'values': values}]}}))
+
+    monkeypatch.setattr(acceptance, 'urlopen', query)
+    series, expected = acceptance.query_monitoring_history('http://prometheus:9090', 0.25, 60 * 10001 + 47)
+    assert calls == [(0.25, 10000), (600000.25, 2)]
+    assert expected == 10002
+    assert acceptance.monitoring_coverage(['test'], series, expected) == {'test': 10000 / 10002}
+
+
 def test_acceptance_requires_distinct_runs_and_a_nonempty_owner_set():
     from scripts.verify_source_acceptance import assess
 

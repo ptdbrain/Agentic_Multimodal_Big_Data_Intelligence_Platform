@@ -34,6 +34,22 @@ def test_review_ids_stable_when_page_order_changes():
     assert {r['review_text']: r['review_id'] for r in before} == {r['review_text']: r['review_id'] for r in after}
 
 
+def test_fallback_review_id_survives_key_rotation_and_redaction(monkeypatch):
+    document = html({'review': [{'author': 'Invented reviewer', 'reviewBody': 'Observed',
+                                 'datePublished': '2026-10-01', 'rating': 4},
+                                {'@id': 'source-assigned', 'reviewBody': 'Another review'}]})
+    monkeypatch.setenv('PII_HASH_KEY', 'a' * 32)
+    a = UniversalProductScraper().extract_reviews_from_html(document, 'p')
+    monkeypatch.setenv('PII_HASH_KEY', 'b' * 32)
+    b = UniversalProductScraper().extract_reviews_from_html(document, 'p')
+    monkeypatch.delenv('PII_HASH_KEY')
+    c = UniversalProductScraper(remove_user_id=True).extract_reviews_from_html(document, 'p')
+    assert a[0]['review_id'].startswith('web_rv_v2_')
+    assert [r['review_id'] for r in a] == [r['review_id'] for r in b] == [r['review_id'] for r in c]
+    assert a[1]['review_id'] == 'source-assigned'
+    assert len({a[0]['user_id'], b[0]['user_id'], c[0]['user_id']}) == 3
+
+
 def test_jsonld_graph_preserves_observed_zero_and_false():
     value = {'@graph': [{'@type': ['Product'], 'name': 'Phone', 'offers': {
         'price': 0, 'priceCurrency': 'USD'}, 'aggregateRating': {'ratingValue': 0, 'reviewCount': 0},

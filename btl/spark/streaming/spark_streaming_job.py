@@ -36,7 +36,7 @@ def _privacy_safe_quarantine_payload(encoded):
     from ingestion.privacy import sanitize_record_pii
     def clean(value):
         if isinstance(value,dict):
-            return sanitize_record_pii({key:clean(item) for key,item in value.items()})
+            return sanitize_record_pii({key:clean(item) for key,item in value.items()},hash_raw_ids=False)
         if isinstance(value,list):
             return [clean(item) for item in value]
         return value

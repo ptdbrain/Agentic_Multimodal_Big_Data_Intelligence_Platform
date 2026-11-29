@@ -11,6 +11,7 @@ def isolated_local_runtime(request, tmp_path):
     previous = copy.deepcopy(settings)
     old_storage = dict(storage.__dict__)
     old_env = dict(os.environ)
+    os.environ['PII_HASH_KEY'] = 'tests-use-invented-identities-only'
     mode='integration' if request.node.get_closest_marker('integration') else 'test'
     if mode == 'test':
         # Legacy deterministic UI fixtures have no verified source metadata.

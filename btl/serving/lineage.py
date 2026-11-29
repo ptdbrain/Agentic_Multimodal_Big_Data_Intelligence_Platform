@@ -411,7 +411,7 @@ def trace_record(
                         "record_sha256": hashlib.sha256(
                             json.dumps(envelope, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
                         ).hexdigest(),
-                        "payload": sanitize_record_pii(payload),
+                        "payload": sanitize_record_pii(payload, hash_raw_ids=False),
                     }
                 )
     truncated = len(receipt["bronze"]) > object_offset + max_objects
@@ -431,7 +431,7 @@ def trace_record(
         "physical_occurrence_unique": len(result) == 1 and not truncated and object_offset == 0,
         "receipt": receipt,
         "relationship": "selected_silver_record" if result and winner_ready else "publication_input_candidate",
-        "silver_record": sanitize_record_pii(winner) if winner is not None else None,
+        "silver_record": sanitize_record_pii(winner, hash_raw_ids=False) if winner is not None else None,
         "reason": "Verified archived Silver event identity and business values"
         if result and winner_ready
         else "Missing winner evidence; raw input candidates alone do not establish dedup selection",

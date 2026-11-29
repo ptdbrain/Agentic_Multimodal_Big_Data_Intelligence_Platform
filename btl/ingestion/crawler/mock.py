@@ -2,7 +2,7 @@ import time
 import random
 from typing import Dict, Any, List, Optional
 from ingestion.crawler.base import BaseEcommerceCrawler
-from ingestion.privacy import anonymize_user_id
+from data.generator import synthetic_user_id
 
 DEFAULT_MOCK_SELLERS = ["Official Flagship", "TechZone Store", "MobileHub", "ElectroWorld"]
 
@@ -115,7 +115,7 @@ class MockEcommerceCrawler(BaseEcommerceCrawler):
         record = {
             "review_id": str(raw_review.get("id")),
             "product_id": product_id or str(raw_review.get("product_id")),
-            "user_id": anonymize_user_id(raw_uid, remove=self.remove_user_id),
+            "user_id": synthetic_user_id(raw_uid, remove=self.remove_user_id),
             "rating": float(raw_review.get("rating", 5.0)),
             "review_title": str(raw_review.get("title", "Review")),
             "review_text": str(raw_review.get("content", "Good product")),

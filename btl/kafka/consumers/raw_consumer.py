@@ -8,6 +8,7 @@ from typing import List, Dict, Any, Optional, Tuple
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 from config.settings import settings
+from ingestion.identity import canonical_timestamp, make_event_id
 from kafka.dlq.dead_letter import dlq_handler
 
 class RawConsumer:
@@ -136,6 +137,15 @@ class RawConsumer:
         # Legacy unbound topics retain their historical keyword convention.
         return next((name for name in configured if name in topic_lower), None)
 
+    @staticmethod
+    def _observation_time(record: Dict[str, Any]) -> Optional[str]:
+        """Use the first supplied observation clock, or None when no clock was supplied."""
+        for field in ("timestamp", "review_date", "created_at"):
+            value = record.get(field)
+            if value is not None:
+                return canonical_timestamp(value)
+        return None
+
     def validate_message(self, topic: str, message: Any) -> Tuple[bool, List[str], Optional[Dict[str, Any]]]:
         """Validates envelope structure and payload contract.
         Returns (is_valid, list_of_errors, canonical_envelope).
@@ -145,14 +155,18 @@ class RawConsumer:
             # Backward-compatible fallback: wrap flat legacy records
             if isinstance(message, dict) and any(k in message for k in ("product_id", "review_id", "price_id")):
                 envelope = {
-                    "event_id": f"evt_legacy_{abs(hash(str(message)))}",
+                    "event_id": make_event_id("LEGACY", "legacy_stream", message),
                     "event_type": "LEGACY",
                     "schema_version": "1.0",
                     "source": "legacy_stream",
-                    "event_time": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+                    "event_time": None,
                     "ingested_at": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
                     "payload": message,
                 }
+                try:
+                    envelope["event_time"] = self._observation_time(message)
+                except ValueError:
+                    return False, ["Invalid legacy observation timestamp"], envelope
             else:
                 return False, env_errors, None
         else:

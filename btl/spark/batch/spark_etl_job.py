@@ -61,6 +61,14 @@ class SparkBatchETLJob:
     def spark(self) -> SparkSession:
         return self._spark
 
+    @staticmethod
+    def redact_raw_user_ids(df: DataFrame) -> DataFrame:
+        """Silver keeps ingestion pseudonyms only. An id that bypassed ingestion is removed, not hashed:
+        the identity key must not appear in Spark plans or event logs."""
+        user = F.trim(F.col("user_id").cast(StringType()))
+        return df.withColumn("user_id", F.when(user.rlike(r"^anon_[0-9a-f]{16}$"), user)
+                             .otherwise(F.lit("anon_redacted")))
+
     def read_bronze_json(self, source: Union[str, Path, List[Union[str, Path, Dict[str, Any]]]]) -> DataFrame:
         """Reads raw JSON records from Bronze layer (MinIO S3A / file path / path list / record list)
         into a Spark DataFrame and unpacks canonical message envelope.
@@ -298,10 +306,7 @@ class SparkBatchETLJob:
             if "verified_purchase" in df.columns:
                 df = df.withColumn("verified_purchase", F.col("verified_purchase").cast(BooleanType()))
             if "user_id" in df.columns:
-                user = F.trim(F.col("user_id").cast(StringType()))
-                df = df.withColumn("user_id", F.when(user.isNull() | user.isin("", "None", "null", "nan"), "anon_redacted")
-                                   .when(user.rlike(r"^anon_[0-9a-f]{16}$|^anon_redacted$"), user)
-                                   .otherwise(F.concat(F.lit("anon_"), F.substring(F.sha2(F.concat(F.lit("sentinel-pii-v1:"), user), 256), 1, 16))))
+                df = self.redact_raw_user_ids(df)
         if dataset_type == "products":
             from spark.etl.normalizer import DEFAULT_BRAND_MAP, DEFAULT_CATEGORY_MAP
             for field, aliases, fallback in [("brand", DEFAULT_BRAND_MAP, "Unknown"),
@@ -647,24 +652,7 @@ class SparkBatchETLJob:
                 from ingestion.provenance import classify_source_group
                 classify_source_group(existing_df, new_batch_df)
                 if dataset_name == "reviews" and "user_id" in existing_df.columns:
-                    uid_trimmed = F.trim(F.col("user_id").cast(StringType()))
-                    existing_df = existing_df.withColumn(
-                        "user_id",
-                        F.when(
-                            uid_trimmed.isNull() | (uid_trimmed == "") | uid_trimmed.isin("None", "null", "nan"),
-                            F.lit("anon_redacted"),
-                        )
-                        .when(
-                            uid_trimmed.rlike(r"^anon_[0-9a-f]{16}$|^anon_redacted$"),
-                            uid_trimmed,
-                        )
-                        .otherwise(
-                            F.concat(
-                                F.lit("anon_"),
-                                F.substring(F.sha2(F.concat(F.lit("sentinel-pii-v1:"), uid_trimmed), 256), 1, 16),
-                            )
-                        ),
-                    )
+                    existing_df = self.redact_raw_user_ids(existing_df)
                 # Deduplicate existing historical records by PK to ensure base is strictly unique entities
                 existing_materialized = self.deduplicate(existing_df, [pk], order_col=order_col).localCheckpoint(eager=True)
                 silver_prev_count = existing_materialized.count()

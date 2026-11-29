@@ -176,6 +176,15 @@ def _merge_article_serving(wh, silver, run_id):
     return counts
 
 
+def _published_through(wh):
+    """Latest publication time among served articles; one dated after its own collection is not credible."""
+    served = wh.query("SELECT published_at,collected_at FROM articles WHERE source_group='web_content'")
+    published, collected = (pd.to_datetime(served[name], utc=True, errors='coerce', format='mixed')
+                            for name in ('published_at', 'collected_at'))
+    latest = published[published <= collected].max()
+    return None if pd.isna(latest) else latest.isoformat()
+
+
 @canonical_writer
 def publish_articles(records, mode=None, run_id=None, bronze_paths=None):
     run_id = run_id or str(uuid.uuid4())
@@ -242,7 +251,7 @@ def _publish_articles_locked(records, mode, run_id, prefix, bronze_paths):
                 'run_id': run_id, 'manifest_json': json.dumps(manifest, ensure_ascii=False)}]), ['run_id'])
             stage_lineage(publication, run_id, article_receipt(run_id, bronze_paths or [], serving_silver_path, serving_gold_path,
                                                              store=publication))
-            publication.stage_publication(run_id,run_id,'web')
+            publication.stage_publication(run_id,run_id,'web',data_as_of=_published_through(wh))
         return manifest
     finally:
         wh.close()

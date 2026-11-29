@@ -104,6 +104,7 @@ services:
     restart: unless-stopped
     environment:
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -153,6 +154,7 @@ services:
     restart: unless-stopped
     environment:
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -196,6 +198,7 @@ services:
     restart: unless-stopped
     environment:
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -242,6 +245,7 @@ services:
       ES_HOST: elasticsearch
       ES_PORT: '9200'
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -330,6 +334,7 @@ services:
       ES_HOST: elasticsearch
       ES_PORT: '9200'
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -405,6 +410,7 @@ services:
     restart: unless-stopped
     environment:
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -604,6 +610,7 @@ services:
     init: false
     environment:
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}
@@ -649,6 +656,7 @@ services:
     restart: unless-stopped
     environment:
       RUNTIME_MODE: integration
+      PII_HASH_KEY: ${PII_HASH_KEY:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: '5432'
       POSTGRES_USER: ${POSTGRES_USER:-sentinel}

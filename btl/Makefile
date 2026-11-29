@@ -46,7 +46,7 @@ acceptance-kafka:
 	python scripts/verify_kafka_bronze_acceptance.py
 
 benchmark:
-	python scripts/benchmark.py
+	python scripts/benchmark.py $(BENCHMARK_ARGS)
 
 health:
 	python scripts/health_check.py

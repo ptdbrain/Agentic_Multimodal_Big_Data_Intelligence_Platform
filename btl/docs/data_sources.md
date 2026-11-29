@@ -43,8 +43,10 @@ Tài liệu này quy định danh mục các nguồn dữ liệu, nguyên tắc 
 Để bảo vệ quyền riêng tư người dùng theo nguyên tắc Privacy by Design:
 
 1. **Băm định danh người dùng (`user_id`)**:
-   - Tất cả mã tài khoản hoặc tên người dùng được mã hoá một chiều:
-     $$\text{user\_id} = \text{sha256}(\text{raw\_user\_id} + \text{salt})[:16]$$
+   - Tất cả mã tài khoản hoặc tên người dùng được mã hoá một chiều bằng khóa riêng:
+     $$\text{user\_id} = \text{HMAC-SHA256}(\text{PII\_HASH\_KEY}, \text{raw\_user\_id})[:16]$$
+   - Khóa `PII_HASH_KEY` nằm ngoài repository và không có giá trị mặc định. Thiếu khóa thì mã gốc chỉ có thể bị xóa (`anon_redacted`), không được băm. ID ngắn nên băm với salt công khai có thể bị dò ngược.
+   - Thu thập Tiki theo lịch không giữ mã người đánh giá (`anon_redacted`). Dữ liệu sinh ra dùng salt công khai cố định vì không có người thật.
    - Tuyệt đối không lưu tên thật, số điện thoại, email, địa chỉ giao hàng hoặc thông tin cá nhân (PII) vào bất kỳ tầng nào (Bronze, Silver, Gold, Warehouse).
 2. **Không đưa dữ liệu nhị phân media (Binary Bytes) vào Kafka**:
    - Ảnh đại diện, avatar người đánh giá bị loại bỏ hoàn toàn tại Ingestion.
@@ -52,7 +54,11 @@ Tài liệu này quy định danh mục các nguồn dữ liệu, nguyên tắc 
      - `image_uri`: Đường dẫn file trên MinIO
      - `sha256`: Mã băm kiểm tra toàn vẹn
      - `size_bytes`: Kích thước file
-3. **Lưu trữ Snapshot Phục vụ Khắc phục sự cố (Debugging)**:
+3. **Bằng chứng HTTP**:
+   - Trước khi ghi `<sha256>.http`, `ingestion/evidence_redaction.py` thay ID, họ tên, avatar và hồ sơ của người đánh giá bằng `[redacted]`. Nội dung đánh giá, điểm, thời gian và mã công khai được giữ. `evidence_sha256` là mã của nội dung đã che.
+   - Trang có dữ liệu cá nhân ở dạng không che được thì bị từ chối, không ghi file.
+   - Các file thu trước khi có bước này vẫn còn dữ liệu gốc cho tới khi được dọn.
+4. **Lưu trữ Snapshot Phục vụ Khắc phục sự cố (Debugging)**:
    - Lưu trữ bản chụp định dạng text JSON/HTML tại `bronze/snapshots/` trong thời hạn tối đa 7 ngày để debug parser khi giao diện website thay đổi cấu trúc.
 
 ---

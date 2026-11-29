@@ -1,9 +1,11 @@
-"""Private raw HTTP evidence; source metadata never contains cookies or headers."""
+"""Private HTTP evidence without reviewer identity; source metadata never contains cookies or headers."""
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
 import re
 import uuid
+
+from ingestion.evidence_redaction import redact_evidence
 
 
 class ResponseEvidence:
@@ -22,6 +24,7 @@ class ResponseEvidence:
         content = response.content
         if not isinstance(content,bytes) or not content or len(content) > 20*1024*1024:
             raise ValueError('Missing or oversized HTTP response evidence')
+        content = redact_evidence(content)
         digest = hashlib.sha256(content).hexdigest()
         self.directory.mkdir(parents=True,exist_ok=True,mode=0o700)
         path = self.directory / (digest + '.http')

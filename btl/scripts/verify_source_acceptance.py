@@ -94,6 +94,25 @@ def monitoring_coverage(jobs: list[str], series: list[dict], expected: int) -> d
     return {job: len(times) / expected for job, times in observed.items()}
 
 
+def query_monitoring_history(prometheus: str, begin: float, end: float) -> tuple[list[dict], int]:
+    step = 60
+    expected = math.floor((end - begin) / step) + 1
+    points_per_query = 10000
+    series = []
+    for first in range(0, expected, points_per_query):
+        last = min(first + points_per_query, expected) - 1
+        # Use the original minute grid and keep each request below Prometheus's point limit.
+        query = urlencode({
+            "query": "min by (job) (min_over_time(up[60s]))",
+            "start": begin + first * step,
+            "end": begin + last * step,
+            "step": step,
+        })
+        with urlopen(prometheus.rstrip("/") + "/api/v1/query_range?" + query, timeout=20) as response:
+            series.extend(json.load(response)["data"]["result"])
+    return series, expected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--web-daily-quota", type=int, help="Minimum distinct articles in each verified scheduled web run")
@@ -165,16 +184,10 @@ def main():
                         )} if verified and job["adapter"] == "web" else {}),
                     }
                 )
-    end = now.timestamp()
-    begin = start.timestamp()
-    step = 60
     required = expected_jobs(args.prometheus_config)
     # Limit lookback to one sample interval. A lost exporter must not keep
     # earning availability from Prometheus's default five-minute lookback.
-    query = urlencode({"query": "min by (job) (min_over_time(up[60s]))", "start": begin, "end": end, "step": step})
-    with urlopen(args.prometheus + "/api/v1/query_range?" + query, timeout=20) as response:
-        series = json.load(response)["data"]["result"]
-    expected = math.floor((end - begin) / step) + 1
+    series, expected = query_monitoring_history(args.prometheus, start.timestamp(), now.timestamp())
     coverage = monitoring_coverage(required, series, expected)
     report = assess([job["id"] for job in jobs], start, now, runs, min(coverage.values()))
     report["web_daily_quota"] = args.web_daily_quota

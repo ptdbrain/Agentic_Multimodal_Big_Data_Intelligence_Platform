@@ -8,7 +8,7 @@ import math
 import re
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
 from serving.admission import writer_transaction
@@ -254,7 +254,9 @@ class ServingStore:
         if kind not in {"commerce", "web"} or (kind == "web") != (self.source_group == "web_content"):
             raise ValueError("Publication kind/source mismatch")
         if data_as_of is not None:
-            data_as_of = instant(data_as_of).isoformat()
+            # A day-precision reach is stored as that day; it is not midnight.
+            day = re.fullmatch(r"\d{4}-\d{2}-\d{2}", data_as_of)
+            data_as_of = date.fromisoformat(data_as_of).isoformat() if day else instant(data_as_of).isoformat()
         current = self.execute(
             "SELECT generation,run_id,source_group,kind FROM serving_generation WHERE dataset_id=?", (self.dataset_id,)
         ).fetchone()

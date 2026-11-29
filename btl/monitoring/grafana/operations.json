@@ -2,268 +2,632 @@
   "uid": "sentinel-operations",
   "title": "Sentinel Operations",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
   "panels": [
     {
       "id": 1,
-      "title": "Last pipeline success",
-      "type": "timeseries",
+      "title": "Lần pipeline thành công gần nhất · cách đây",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 0,
-        "y": 0
+        "y": 0,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "time() - sentinel_ops_last_success_timestamp",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "s",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Chưa có lượt pipeline được ghi nhận trong kho vận hành này thì chưa có giá trị.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 2,
-      "title": "Input records",
-      "type": "timeseries",
+      "title": "Bản ghi đầu vào của lượt gần nhất",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 12,
-        "y": 0
+        "y": 0,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_received",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Giá trị đo được từ trạng thái vận hành đã lưu; chưa có run thì chưa có số liệu.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 3,
-      "title": "Quarantined records",
-      "type": "timeseries",
+      "title": "Bản ghi cách ly của lượt gần nhất",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 0,
-        "y": 8
+        "y": 5,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_quarantined",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Giá trị đo được từ trạng thái vận hành đã lưu; chưa có run thì chưa có số liệu.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 4,
-      "title": "Kafka consumer lag",
-      "type": "timeseries",
+      "title": "Kafka · bản tin đang chờ xử lý",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 12,
-        "y": 8
+        "y": 5,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_consumer_lag",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Cần cấu hình OPS_CONSUMER_GROUPS để đo lag của nhóm consumer cụ thể.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 5,
-      "title": "Under-replicated partitions",
-      "type": "timeseries",
+      "title": "Kafka · partition thiếu bản sao",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 0,
-        "y": 16
+        "y": 10,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_under_replicated_partitions",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Giá trị đo được từ trạng thái vận hành đã lưu; chưa có run thì chưa có số liệu.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 6,
-      "title": "Last complete backup age",
-      "type": "timeseries",
+      "title": "Bản sao lưu hoàn chỉnh gần nhất · cách đây",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 12,
-        "y": 16
+        "y": 10,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "time() - sentinel_ops_backup_last_complete_timestamp",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "s",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Chỉ cập nhật khi backup thực tế hoàn tất; không dùng kết quả diễn tập ở namespace khác.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 7,
-      "title": "Restore duration",
-      "type": "timeseries",
+      "title": "Thời gian phục hồi gần nhất",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 0,
-        "y": 24
+        "y": 15,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_restore_duration_seconds",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "s",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Chỉ có giá trị sau một lần restore đã kiểm chứng.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 8,
-      "title": "Checkpoint failures",
-      "type": "timeseries",
+      "title": "Lỗi checkpoint đã ghi nhận",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 12,
-        "y": 24
+        "y": 15,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_checkpoint_errors",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Chưa có phép đo thì chưa biết, không tự coi là 0.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 9,
-      "title": "Stream progress age",
-      "type": "timeseries",
+      "title": "Streaming cập nhật lần cuối · cách đây",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 0,
-        "y": 32
+        "y": 20,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "time() - sentinel_ops_stream_progress_timestamp",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "s",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Chỉ có giá trị khi có phép đo tiến độ streaming.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     },
     {
       "id": 10,
-      "title": "Configured disk free ratio",
-      "type": "timeseries",
+      "title": "Dung lượng trống ổ đĩa đã cấu hình",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
         "uid": "sentinel-operations"
       },
       "gridPos": {
-        "h": 8,
-        "w": 12,
         "x": 12,
-        "y": 32
+        "y": 20,
+        "w": 12,
+        "h": 5
       },
       "targets": [
         {
           "expr": "sentinel_ops_disk_free_ratio",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{pipeline}} · {{source}}"
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "Unknown"
-        }
+          "noValue": "Chưa có phép đo",
+          "decimals": 0,
+          "unit": "percentunit",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "Chưa có phép đo",
+                  "color": "gray"
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "description": "Cần cấu hình OPS_DISK_PATH để đo đúng ổ đĩa.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "auto"
       }
     }
-  ]
+  ],
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  }
 }

@@ -48,11 +48,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from config.settings import settings
-from data.generator import generate_products, generate_reviews
+from data.generator import generate_products, generate_reviews, synthetic_user_id
 from ingestion.crawler.generic_html import UniversalProductScraper
 from ingestion.crawler.tiki import TikiCrawler
 from ingestion.file_loader.loader import FileLoader
-from ingestion.privacy import is_anonymized_user_id, sanitize_records_pii
+from ingestion.privacy import identity_key_configured, is_anonymized_user_id, sanitize_records_pii
 from kafka.consumers.raw_consumer import RawConsumer
 from kafka.producers.stream_producer import StreamProducer
 from kafka.topics.topic_manager import TopicManager
@@ -1018,6 +1018,8 @@ class VarietyBenchmarkResults(list):
 def benchmark_parsers(
     records_with_pii: List[Dict[str, Any]],
     temp_dir: Path,
+    *,
+    remove_user_id: bool = False,
 ) -> List[Dict[str, Any]]:
     """Measures pure parsing and PII sanitization performance across multiple formats
     using the EXACT same logical dataset of N records under identical controlled conditions.
@@ -1089,11 +1091,11 @@ def benchmark_parsers(
 
         t0 = time.perf_counter()
         if ptype == "html":
-            scraper = UniversalProductScraper()
+            scraper = UniversalProductScraper(remove_user_id=remove_user_id)
             html_text = fpath.read_text(encoding="utf-8")
             parsed_records = scraper.extract_reviews_from_html(html_text, product_id="prod_bench_exact")
         else:
-            parsed_records = FileLoader.load_records(fpath, anonymize_pii=True)
+            parsed_records = FileLoader.load_records(fpath, anonymize_pii=True, remove_user_id=remove_user_id)
         parse_duration = time.perf_counter() - t0
 
         assert len(parsed_records) == n_records, (
@@ -1117,6 +1119,7 @@ def benchmark_parsers(
             "sha256": f_hash,
             "sha256_short": f_hash[:12],
             "pii_anonymized": True,
+            "reviewer_identity_mode": "redacted" if remove_user_id else "synthetic_pseudonym",
         }
         print(
             f"  [Parser Bench] format={p_row['format']:<22} | records={p_row['records_count']:,} | "
@@ -1136,6 +1139,7 @@ def benchmark_variety(
     spark_etl: Optional[SparkBatchETLJob] = None,
     effective_mode: str = "integration",
     tiki_limit: int = 10,
+    remove_user_id: bool = False,
 ) -> VarietyBenchmarkResults:
     """3. VARIETY BENCHMARK: Evaluates both:
       1. Isolated Parser Benchmark: Pure deserialization & PII sanitization performance across
@@ -1164,7 +1168,7 @@ def benchmark_variety(
     raw_with_pii: List[Dict[str, Any]] = []
     for idx, r in enumerate(base_reviews):
         rec = dict(r)
-        rec["user_id"] = f"raw_customer_{seed}_{idx+1}"
+        rec["user_id"] = synthetic_user_id(f"variety_customer_{seed}_{idx+1}")
         rec["customer_email"] = f"buyer_{idx+1}@example.org"
         raw_with_pii.append(rec)
 
@@ -1173,7 +1177,7 @@ def benchmark_variety(
 
     try:
         # Section 3.1: Run Isolated Parser Benchmark on identical dataset
-        parser_results = benchmark_parsers(raw_with_pii, temp_dir)
+        parser_results = benchmark_parsers(raw_with_pii, temp_dir, remove_user_id=remove_user_id)
 
         # Section 3.2: Prepare End-to-End Ingestion Benchmark files
         print(f"\n  --- [Variety 3.2] End-to-End Ingestion Benchmark (Full Pipeline with Provenance) ---")
@@ -1231,11 +1235,12 @@ def benchmark_variety(
         tiki_file = temp_dir / "tiki_reviews_crawler.jsonl"
         tiki_reviews_data: List[Dict[str, Any]] = []
         tiki_category = None
+        redact_real_ids = remove_user_id or not identity_key_configured()
 
         is_integration = effective_mode in ("integration", "production")
         if is_integration:
             try:
-                crawler = TikiCrawler(allow_public_fallback=False)
+                crawler = TikiCrawler(allow_public_fallback=False, remove_user_id=redact_real_ids)
                 crawl_res = crawler.crawl_category("smartphones", max_products=3, reviews_per_product=3)
                 crawled_revs = crawl_res.get("reviews", []) if isinstance(crawl_res, dict) else []
                 if crawled_revs:
@@ -1263,7 +1268,7 @@ def benchmark_variety(
                 {
                     "review_id": f"tiki_rv_{20000000 + i}",
                     "product_id": f"tiki_{270000000 + (i % 3)}",
-                    "user_id": f"raw_tiki_user_{i+1}",
+                    "user_id": synthetic_user_id(f"variety_tiki_user_{i+1}"),
                     "customer_email": f"tiki_buyer_{i+1}@tiki.vn",
                     "rating": 5.0 if i % 4 != 0 else 4.0,
                     "review_title": "Hàng chính hãng",
@@ -1278,8 +1283,9 @@ def benchmark_variety(
                 for i in range(min(records_per_format, max(10, tiki_limit)))
             ]
 
+        redact_tiki_ids = remove_user_id if tiki_category == "synthetic_fallback" else redact_real_ids
         with open(tiki_file, "w", encoding="utf-8") as f:
-            for item in tiki_reviews_data:
+            for item in sanitize_records_pii(tiki_reviews_data, remove_user_id=redact_tiki_ids):
                 f.write(json.dumps(item, ensure_ascii=False) + "\n")
 
         all_cases = [
@@ -1298,17 +1304,16 @@ def benchmark_variety(
 
             # Step A: Parse & sanitize PII at ingest
             t_parse_start = time.perf_counter()
+            redact_ids = redact_tiki_ids if fmt_name == "JSONL_Tiki_Crawler" else remove_user_id
             if fmt_name == "HTML_Synthetic_JSONLD":
-                scraper = UniversalProductScraper()
+                scraper = UniversalProductScraper(remove_user_id=redact_ids)
                 html_text = fpath.read_text(encoding="utf-8")
                 prod_meta = scraper._extract_metadata_from_html(html_text, "https://shop.sentinel.ai/p/iphone_15_pro")
                 loaded_records = scraper.extract_reviews_from_html(
                     html_text, product_id=prod_meta["product_id"]
                 )
-            elif fmt_name == "JSONL_Tiki_Crawler":
-                loaded_records = FileLoader.load_records(fpath, anonymize_pii=True)
             else:
-                loaded_records = FileLoader.load_records(fpath, anonymize_pii=True)
+                loaded_records = FileLoader.load_records(fpath, anonymize_pii=True, remove_user_id=redact_ids)
             parse_duration = time.perf_counter() - t_parse_start
             parse_throughput = len(loaded_records) / parse_duration if parse_duration > 0 else 0.0
 
@@ -1402,6 +1407,11 @@ def benchmark_variety(
                 "silver_bytes": int(silver_bytes),
                 "quarantine_bytes": int(quarantine_bytes),
                 "pii_anonymized": True,
+                "reviewer_identity_mode": (
+                    "redacted" if redact_ids else
+                    "preserve_or_hmac" if fmt_name == "JSONL_Tiki_Crawler" and category != "synthetic_fallback"
+                    else "synthetic_pseudonym"
+                ),
                 "accounting_reconciled": True,
             }
             print(
@@ -1421,12 +1431,12 @@ def benchmark_variety(
 # 4. Report Generation (JSON & Markdown Synchronization)
 # -----------------------------------------------------------------------------
 
-def generate_markdown_report(results: Dict[str, Any]) -> None:
+def generate_markdown_report(results: Dict[str, Any], docs_dir: Path = REPO_ROOT / "docs") -> None:
     """Generates docs/reports/benchmark_3v.json, docs/reports/benchmark_report.md,
     docs/reports/3v_evidence.md, and docs/benchmark.md directly from empirical run results.
     Never advertises unexecuted scale claims.
     """
-    report_dir = REPO_ROOT / "docs" / "reports"
+    report_dir = docs_dir / "reports"
     report_dir.mkdir(parents=True, exist_ok=True)
 
     json_path = report_dir / "benchmark_3v.json"
@@ -1614,12 +1624,12 @@ def generate_markdown_report(results: Dict[str, Any]) -> None:
         "## 3. Variety",
         f"- **End-to-End Multi-Format Pipeline**: Benchmarked across **{len(var_rows)}** formats/sources (`{formats_list}`).",
         "- **Authentic Tiki Crawler Distinction**: Strictly distinguishes between synthetic Schema.org JSON-LD HTML fixtures and authentic Tiki crawler datasets.",
-        "- **Full Parse/Validate/Transform Path**: Each format is loaded, stripped of raw PII (`user_id` hashed to `anon_<sha256[:16]>`), persisted to Bronze, and processed by `SparkBatchETLJob` into Silver and Quarantine Parquet.",
+        "- **Full Parse/Validate/Transform Path**: Inputs are sanitized before Bronze and processed by `SparkBatchETLJob` into Silver and Quarantine Parquet. The JSON report records the reviewer identity mode for each source.",
     ]
     evidence_path.write_text("\n".join(evidence_lines) + "\n", encoding="utf-8")
 
     # 3. docs/benchmark.md
-    doc_bench_path = REPO_ROOT / "docs" / "benchmark.md"
+    doc_bench_path = docs_dir / "benchmark.md"
     doc_lines = [
         "# SentinelAI — Báo Cáo Benchmark \"3V\" (Big Data Verification)",
         "",
@@ -1785,6 +1795,8 @@ def run_all_benchmarks(
     skip_volume: bool = False,
     skip_velocity: bool = False,
     skip_variety: bool = False,
+    docs_dir: Path = REPO_ROOT / "docs",
+    remove_user_id: bool = False,
 ) -> Dict[str, Any]:
     """Executes all 3V benchmarks on the real pipeline and generates synchronized reports."""
     effective_mode = configure_benchmark_mode(mode)
@@ -1829,12 +1841,13 @@ def run_all_benchmarks(
             spark_etl=etl_job,
             effective_mode=effective_mode,
             tiki_limit=tiki_limit,
+            remove_user_id=remove_user_id,
         )
         if not skip_variety
         else []
     )
 
-    json_path = REPO_ROOT / "docs" / "reports" / "benchmark_3v.json"
+    json_path = docs_dir / "reports" / "benchmark_3v.json"
     if json_path.exists():
         try:
             with open(json_path, "r", encoding="utf-8") as f:
@@ -1868,7 +1881,7 @@ def run_all_benchmarks(
         "velocity": vel_res,
         "variety": var_res,
     }
-    generate_markdown_report(full_results)
+    generate_markdown_report(full_results, docs_dir)
     print("==========================================================\n")
     return full_results
 
@@ -1931,6 +1944,9 @@ if __name__ == "__main__":
     parser.add_argument("--skip-volume", action="store_true", help="Skip Volume benchmark")
     parser.add_argument("--skip-velocity", action="store_true", help="Skip Velocity benchmark")
     parser.add_argument("--skip-variety", action="store_true", help="Skip Variety benchmark")
+    parser.add_argument("--redact-user-ids", action="store_true", help="Discard reviewer IDs in the Variety benchmark")
+    parser.add_argument("--docs-dir", type=Path, default=REPO_ROOT / "docs",
+                        help="Folder the reports are written to (default: the tracked docs/)")
     args = parser.parse_args()
 
     parsed_sizes = [int(x.strip()) for x in args.volume_sizes.split(",") if x.strip()]
@@ -1950,4 +1966,6 @@ if __name__ == "__main__":
         skip_volume=args.skip_volume,
         skip_velocity=args.skip_velocity,
         skip_variety=args.skip_variety,
+        docs_dir=args.docs_dir,
+        remove_user_id=args.redact_user_ids,
     )

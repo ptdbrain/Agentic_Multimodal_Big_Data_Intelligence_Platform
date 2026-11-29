@@ -12,7 +12,10 @@ def canonical_timestamp(value):
     dt = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+    try:
+        return dt.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+    except OverflowError as exc:
+        raise ValueError('Observation timestamp is outside the UTC datetime range') from exc
 
 
 def _canonical(value, field=None):
@@ -41,3 +44,10 @@ def make_event_id(event_type: str, source: str, payload: dict) -> str:
 
 def make_price_id(source: str, product_id: str, seller: str, observed_at: str) -> str:
     return 'pr_' + _digest([source, product_id, seller, canonical_timestamp(observed_at)])[:32]
+
+
+def make_web_review_id(product_id: str, text: str, date: str | None, rating: float | None) -> str:
+    """Identify a web review without using its author, pseudonym, or crawl time."""
+    fields = {'source': 'web_crawler', 'product_id': product_id, 'review_text': text,
+              'review_date': date, 'rating': None if rating is None else float(rating)}
+    return 'web_rv_v2_' + _digest(fields)[:24]

@@ -1,8 +1,20 @@
 from pathlib import Path
 from typing import Optional, List
+import pandas as pd
 from config.settings import settings
 from storage.storage_manager import storage
 from database.warehouse import WarehouseManager
+
+DAILY_MARTS = ("product_daily_stats", "brand_daily_stats", "category_daily_stats", "price_daily_stats")
+
+
+def observed_through(frames) -> Optional[str]:
+    """Latest observation day the daily marts state, or None while no mart states one."""
+    days = pd.concat([pd.to_datetime(frames[name]["data_as_of"], errors="coerce", format="mixed")
+                      for name in DAILY_MARTS if name in frames and "data_as_of" in frames[name]] or
+                     [pd.Series(dtype="datetime64[ns]")])
+    return None if days.isna().all() else days.max().date().isoformat()
+
 
 def export_gold_to_db(
     marts: Optional[List[str]] = None,
@@ -177,7 +189,8 @@ def export_gold_to_db(
                 if 'sentiment_thresholds' in generation:
                     lineage_receipt['sentiment_thresholds'] = generation['sentiment_thresholds']
                 stage_lineage(publication, str(generation['run_id']), lineage_receipt)
-                publication.stage_publication(str(generation['run_id']),str(generation['run_id']),'commerce')
+                publication.stage_publication(str(generation['run_id']),str(generation['run_id']),'commerce',
+                                              data_as_of=observed_through(frames))
                 if 'price_daily_stats' in frames:
                     from analytics.causal import price_evaluations
                     quality = generation.get('quality', {})

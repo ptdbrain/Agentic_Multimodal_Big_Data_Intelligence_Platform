@@ -97,4 +97,7 @@ def test_clean_pipeline_replay_preserves_content_and_dq_history(tmp_path,spark_s
                 assert warehouse['weighted_avg_rating'].notna().all()
             if mart == 'product_daily_stats':
                 assert set(warehouse['price_source']) == set(gold['price_source'])
+        reach = {mart: str(storage.read_gold_parquet(mart)['data_as_of'].max()) for mart in
+                 ['product_daily_stats','brand_daily_stats','category_daily_stats','price_daily_stats']}
+        assert db.query('SELECT data_as_of FROM serving_generation')['data_as_of'].tolist() == [max(reach.values())]
     finally: db.close()

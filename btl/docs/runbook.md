@@ -46,6 +46,25 @@ This guide describes operational maintenance procedures, diagnostic checklists, 
      ```bash
      python scripts/replay_dlq.py --max 500
      ```
+  5. For a deployment that discards reviewer IDs, use `--redact-user-ids` in both commands. If hashing is selected and the key is missing, inspect the `identity_key_missing` count. Those records are skipped while other eligible records continue.
+
+#### Web review ID migration
+
+Export the affected Silver review IDs as a JSON string array and the full matching Bronze scope as JSONL, keeping original envelopes and payload fields. Keep both exports in private storage. Audit the old IDs before routing new crawler output to that scope:
+
+```bash
+python scripts/reconcile_web_review_ids.py --bronze-jsonl bronze.jsonl --silver-ids silver-ids.json
+```
+
+An exit code of 1 means the migration is blocked. Resolve missing or ambiguous IDs against the original Bronze and source evidence. Inspect any target IDs already present in Silver before accepting the merge. If the report is clear, add `--staging-output staged-bronze.jsonl`. Use that copy to rebuild affected Silver partitions from the complete input scope, then rebuild and publish Gold and serving tables in staging. Keep original Bronze immutable and retain the mapping with the release receipt so original event references can be followed. Verify ID counts, ratings, downstream aggregates and lineage in the rebuilt version. Repeat the rebuild and replay once to check idempotency before changing the serving generation. Keep the previous generation and image available for rollback.
+
+For a short local Variety check with no identity key, point both storage and output at a fresh temporary directory:
+
+```bash
+scratch=$(mktemp -d)
+PII_HASH_KEY= LOCAL_DATA_DIR="$scratch/lake" SQLITE_DB_PATH="$scratch/warehouse.sqlite" \
+  make benchmark BENCHMARK_ARGS="--mode local --skip-volume --skip-velocity --variety-count 10 --docs-dir $scratch/docs"
+```
 
 ---
 

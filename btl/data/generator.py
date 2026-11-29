@@ -67,6 +67,15 @@ from typing import List, Dict, Any, Optional
 from config.settings import settings
 from ingestion.privacy import anonymize_user_id
 
+SYNTHETIC_ID_SALT = "sentinel-pii-v1"
+
+
+def synthetic_user_id(raw_uid: Any, remove: bool = False) -> str:
+    """Reproducible pseudonym for an invented user; the salt is public, so never for a real person."""
+    if remove or raw_uid is None:
+        return anonymize_user_id(None)
+    return "anon_" + hashlib.sha256(f"{SYNTHETIC_ID_SALT}:{raw_uid}".encode("utf-8")).hexdigest()[:16]
+
 def _input_fingerprint(value):
     encoded = json.dumps(value,sort_keys=True,ensure_ascii=False,default=str).encode('utf-8')
     return hashlib.sha256(encoded).hexdigest()
@@ -206,7 +215,7 @@ def generate_reviews(
         review = {
             "review_id": f"rv_{i+1:06d}",
             "product_id": prod["product_id"],
-            "user_id": anonymize_user_id(raw_uid, remove=remove_user_id),
+            "user_id": synthetic_user_id(raw_uid, remove=remove_user_id),
             "rating": rating,
             "review_title": title,
             "review_text": text,
@@ -232,7 +241,7 @@ def generate_reviews(
         reviews.append({
             "review_id": f"rv_dirty_{q+1:06d}",
             "product_id": prod["product_id"],
-            "user_id": anonymize_user_id(f"usr_dirty_{q+1}", remove=remove_user_id),
+            "user_id": synthetic_user_id(f"usr_dirty_{q+1}", remove=remove_user_id),
             "rating": 9.5 if invalid_mode == 0 else (-1.0 if invalid_mode == 1 else 4.0),
             "review_title": "Dirty record",
             "review_text": "" if invalid_mode == 2 else "Out of bounds rating test record",
@@ -251,7 +260,7 @@ def generate_reviews(
             reviews.append({
                 "review_id": f"rv_burst_{b+1:03d}",
                 "product_id": target_burst_prod,
-                "user_id": anonymize_user_id(f"usr_burst_{b+1}", remove=remove_user_id),
+                "user_id": synthetic_user_id(f"usr_burst_{b+1}", remove=remove_user_id),
                 "rating": 1.0 if b % 2 == 0 else 2.0,
                 "review_title": "Lỗi màn hình sau update",
                 "review_text": "Sau bản cập nhật iOS mới màn hình bị chớp xanh và nóng ran!",

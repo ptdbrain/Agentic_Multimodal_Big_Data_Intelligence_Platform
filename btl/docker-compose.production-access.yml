@@ -1,0 +1,24 @@
+services:
+  dashboard:
+    ports: !reset []
+  dashboard-gateway:
+    image: nginx:1.28-alpine
+    user: "${PRODUCTION_PROXY_UID:?set the gateway UID}:${PRODUCTION_PROXY_GID:?set the gateway GID}"
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    command: ["-c", "/etc/nginx/sentinel.conf"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "${PRODUCTION_HTTPS_BIND:-127.0.0.1}:${PRODUCTION_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./docker/gateway.nginx.conf:/etc/nginx/sentinel.conf:ro
+      - ${PRODUCTION_TLS_CERT:?set the TLS certificate path}:/run/secrets/dashboard.crt:ro
+      - ${PRODUCTION_TLS_KEY:?set the TLS key path}:/run/secrets/dashboard.key:ro
+      - ${PRODUCTION_HTPASSWD:?set the password file path}:/run/secrets/dashboard.htpasswd:ro
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    networks: [sentinel-network]

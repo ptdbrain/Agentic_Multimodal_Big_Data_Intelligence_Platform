@@ -422,7 +422,7 @@ class TestBenchmarkFormulas:
 class TestReportParserAndConsistency:
     """Verifies JSON and Markdown report synchronization, headers, and boundary documentation."""
 
-    def test_generate_markdown_report_synchronization(self):
+    def test_generate_markdown_report_synchronization(self, tmp_path):
         sample_results = {
             "timestamp": "2026-10-20 12:00:00 UTC",
             "metadata": {
@@ -545,50 +545,38 @@ class TestReportParserAndConsistency:
             ],
         }
 
-        # Backup existing reports before testing generation
-        report_files = [
-            REPO_ROOT / "docs" / "reports" / "benchmark_3v.json",
-            REPO_ROOT / "docs" / "reports" / "benchmark_report.md",
-            REPO_ROOT / "docs" / "reports" / "3v_evidence.md",
-            REPO_ROOT / "docs" / "benchmark.md",
-        ]
-        backups = {p: p.read_bytes() for p in report_files if p.exists()}
+        docs = tmp_path / "docs"  # never the tracked evidence under docs/
+        generate_markdown_report(sample_results, docs_dir=docs)
 
-        try:
-            generate_markdown_report(sample_results)
+        # 1. Verify JSON file
+        json_file = docs / "reports" / "benchmark_3v.json"
+        assert json_file.exists()
+        data = json.loads(json_file.read_text(encoding="utf-8"))
+        assert data["timestamp"] == "2026-10-20 12:00:00 UTC"
+        assert len(data["volume"]) == 1
+        assert len(data["velocity"]) == 1
+        assert len(data["variety"]) == 3
 
-            # 1. Verify JSON file
-            json_file = REPO_ROOT / "docs" / "reports" / "benchmark_3v.json"
-            assert json_file.exists()
-            data = json.loads(json_file.read_text(encoding="utf-8"))
-            assert data["timestamp"] == "2026-10-20 12:00:00 UTC"
-            assert len(data["volume"]) == 1
-            assert len(data["velocity"]) == 1
-            assert len(data["variety"]) == 3
+        # 2. Verify Markdown report
+        md_file = docs / "reports" / "benchmark_report.md"
+        assert md_file.exists()
+        md_text = md_file.read_text(encoding="utf-8")
+        assert "2026-10-20 12:00:00 UTC" in md_text
+        assert "MinIOBackend" in md_text
+        assert "Stage 1 Bronze Storage Write + Stage 2 Spark Batch ETL" in md_text
+        assert "real_kafka" in md_text
+        assert "HTML_Synthetic_JSONLD" in md_text
+        assert "JSONL_Tiki_Crawler" in md_text
 
-            # 2. Verify Markdown report
-            md_file = REPO_ROOT / "docs" / "reports" / "benchmark_report.md"
-            assert md_file.exists()
-            md_text = md_file.read_text(encoding="utf-8")
-            assert "2026-10-20 12:00:00 UTC" in md_text
-            assert "MinIOBackend" in md_text
-            assert "Stage 1 Bronze Storage Write + Stage 2 Spark Batch ETL" in md_text
-            assert "real_kafka" in md_text
-            assert "HTML_Synthetic_JSONLD" in md_text
-            assert "JSONL_Tiki_Crawler" in md_text
+        # 3. Verify Evidence file
+        ev_file = docs / "reports" / "3v_evidence.md"
+        assert ev_file.exists()
+        ev_text = ev_file.read_text(encoding="utf-8")
+        assert "HTML_Synthetic_JSONLD" in ev_text or "JSONL_Tiki_Crawler" in ev_text
 
-            # 3. Verify Evidence file
-            ev_file = REPO_ROOT / "docs" / "reports" / "3v_evidence.md"
-            assert ev_file.exists()
-            ev_text = ev_file.read_text(encoding="utf-8")
-            assert "HTML_Synthetic_JSONLD" in ev_text or "JSONL_Tiki_Crawler" in ev_text
-
-            # 4. Verify no unrun 1M claims in docs/benchmark.md
-            doc_bench = (REPO_ROOT / "docs" / "benchmark.md").read_text(encoding="utf-8")
-            assert "2026-10-20 12:00:00 UTC" in doc_bench
-        finally:
-            for p, bytes_content in backups.items():
-                p.write_bytes(bytes_content)
+        # 4. Verify no unrun 1M claims in docs/benchmark.md
+        doc_bench = (docs / "benchmark.md").read_text(encoding="utf-8")
+        assert "2026-10-20 12:00:00 UTC" in doc_bench
 
 
 @pytest.mark.unit
@@ -701,10 +689,15 @@ class TestVarietyDistinctionAndSanitization:
 
 
 @pytest.mark.spark
-def test_variety_report_does_not_claim_unverified_provenance():
+def test_variety_report_does_not_claim_unverified_provenance(monkeypatch):
+    monkeypatch.setenv('PII_HASH_KEY', '')
     configure_benchmark_mode('local')
     results=benchmark_variety(records_per_format=10,effective_mode='local',seed=19)
     for row in results:
         assert row['provenance_verified'] is False
         assert row['content_verified'] is True
         assert row['provenance_status'] in ('synthetic','unverified')
+        if row['category'] == 'authentic_snapshot_jsonl':
+            assert row['reviewer_identity_mode'] == 'redacted'
+        else:
+            assert row['reviewer_identity_mode'] == 'synthetic_pseudonym'

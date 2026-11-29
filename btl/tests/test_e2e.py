@@ -681,72 +681,62 @@ def test_e2e_pipeline_with_crawler_and_public_dataset(
     assert all(is_anonymized_user_id(uid) for uid in reviews["user_id"].dropna())
 
 
-def test_real_benchmark_execution_and_report_consistency():
+def test_real_benchmark_execution_and_report_consistency(tmp_path):
     """Verify benchmark.py executes Volume, Velocity, and Variety on the pipeline and generates matching reports without fake 1M claims."""
     import json
     from scripts.benchmark import run_all_benchmarks
 
-    report_files = [
-        REPO_ROOT / "docs" / "reports" / "benchmark_3v.json",
-        REPO_ROOT / "docs" / "reports" / "benchmark_report.md",
-        REPO_ROOT / "docs" / "reports" / "3v_evidence.md",
-        REPO_ROOT / "docs" / "benchmark.md",
-    ]
-    backups = {p: p.read_bytes() for p in report_files if p.exists()}
+    docs = tmp_path / "docs"  # never the tracked evidence under docs/
+    res = run_all_benchmarks(
+        mode="local",
+        seed=42,
+        volume_sizes=[50, 100],
+        velocity_rates=[50],
+        variety_count=40,
+        dirty_ratio=0.05,
+        duplicate_ratio=0.02,
+        docs_dir=docs,
+    )
 
-    try:
-        res = run_all_benchmarks(
-            mode="local",
-            seed=42,
-            volume_sizes=[50, 100],
-            velocity_rates=[50],
-            variety_count=40,
-            dirty_ratio=0.05,
-            duplicate_ratio=0.02,
-        )
+    assert len(res["volume"]) == 2
+    for v in res["volume"]:
+        assert v["seed"] > 0
+        assert v["records_input"] in (50, 100)
+        assert v["valid_count"] > 0
+        assert v["quarantine_count"] > 0
+        assert v["duration_sec"] > 0
+        assert v["throughput_rps"] > 0
+        assert v["bronze_bytes"] > 0
+        assert v["silver_bytes"] > 0
+        assert v["quarantine_bytes"] > 0
 
-        assert len(res["volume"]) == 2
-        for v in res["volume"]:
-            assert v["seed"] > 0
-            assert v["records_input"] in (50, 100)
-            assert v["valid_count"] > 0
-            assert v["quarantine_count"] > 0
-            assert v["duration_sec"] > 0
-            assert v["throughput_rps"] > 0
-            assert v["bronze_bytes"] > 0
-            assert v["silver_bytes"] > 0
-            assert v["quarantine_bytes"] > 0
+    assert len(res["velocity"]) == 1
+    vel = res["velocity"][0]
+    assert vel["messages_sent"] >= 100
+    assert vel["messages_consumed"] == vel["messages_sent"]
+    assert vel["valid_count"] + vel["quarantine_dlq_count"] == vel["messages_consumed"]
+    assert vel["bronze_bytes"] > 0
 
-        assert len(res["velocity"]) == 1
-        vel = res["velocity"][0]
-        assert vel["messages_sent"] >= 100
-        assert vel["messages_consumed"] == vel["messages_sent"]
-        assert vel["valid_count"] + vel["quarantine_dlq_count"] == vel["messages_consumed"]
-        assert vel["bronze_bytes"] > 0
+    assert len(res["variety"]) >= 6
+    formats = {r["format"] for r in res["variety"]}
+    assert {"JSON", "JSONL", "CSV", "TSV", "Parquet"}.issubset(formats)
+    assert any("HTML" in f for f in formats)
+    for r in res["variety"]:
+        assert r["valid_count"] > 0
+        assert r["quarantine_count"] >= 0
+        assert r["silver_bytes"] > 0
+        assert r["pii_anonymized"] is True
 
-        assert len(res["variety"]) >= 6
-        formats = {r["format"] for r in res["variety"]}
-        assert {"JSON", "JSONL", "CSV", "TSV", "Parquet"}.issubset(formats)
-        assert any("HTML" in f for f in formats)
-        for r in res["variety"]:
-            assert r["valid_count"] > 0
-            assert r["quarantine_count"] >= 0
-            assert r["silver_bytes"] > 0
-            assert r["pii_anonymized"] is True
+    # Verify generated report files match JSON output and do not advertise unrun 1,000,000-record metrics
+    json_report = json.loads((docs / "reports" / "benchmark_3v.json").read_text(encoding="utf-8"))
+    md_report = (docs / "reports" / "benchmark_report.md").read_text(encoding="utf-8")
+    doc_bench = (docs / "benchmark.md").read_text(encoding="utf-8")
 
-        # Verify generated report files match JSON output and do not advertise unrun 1,000,000-record metrics
-        json_report = json.loads((REPO_ROOT / "docs" / "reports" / "benchmark_3v.json").read_text(encoding="utf-8"))
-        md_report = (REPO_ROOT / "docs" / "reports" / "benchmark_report.md").read_text(encoding="utf-8")
-        doc_bench = (REPO_ROOT / "docs" / "benchmark.md").read_text(encoding="utf-8")
-
-        assert json_report["timestamp"] == res["timestamp"]
-        assert res["timestamp"] in md_report
-        assert res["timestamp"] in doc_bench
-        assert "1,000,000" not in md_report
-        assert "1,000,000" not in doc_bench
-    finally:
-        for p, data in backups.items():
-            p.write_bytes(data)
+    assert json_report["timestamp"] == res["timestamp"]
+    assert res["timestamp"] in md_report
+    assert res["timestamp"] in doc_bench
+    assert "1,000,000" not in md_report
+    assert "1,000,000" not in doc_bench
 
 
 @pytest.mark.unit

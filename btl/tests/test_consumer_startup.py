@@ -6,7 +6,8 @@ import pytest
 pytestmark = pytest.mark.unit
 
 
-def test_fetch_budget_starts_after_assignment_and_preserves_first_records(tmp_path, monkeypatch):
+@pytest.mark.parametrize('mixed_legacy_batch', [False, True])
+def test_fetch_budget_starts_after_assignment_and_preserves_first_records(tmp_path, monkeypatch, mixed_legacy_batch):
     from kafka.structs import TopicPartition
     from kafka.consumers import raw_consumer
 
@@ -17,6 +18,12 @@ def test_fetch_budget_starts_after_assignment_and_preserves_first_records(tmp_pa
                 'payload':{'review_id':'r','product_id':'p','user_id':'anon_redacted','rating':4,
                            'review_title':'Protocol fixture',
                            'review_text':'Explicit generated protocol fixture','review_date':'2026-11-19T00:00:00Z'}}
+    values = [envelope]
+    if mixed_legacy_batch:
+        values += [
+            dict(envelope['payload'], review_id='bad', review_date='0001-01-01T00:00:00+01:00'),
+            dict(envelope['payload'], review_id='last'),
+        ]
     class DelayedCoordinator:
         def __init__(self):
             self.delivered = False
@@ -27,13 +34,13 @@ def test_fetch_budget_starts_after_assignment_and_preserves_first_records(tmp_pa
             clock[0] += 1
             if self.assignment() and not self.delivered:
                 self.delivered = True
-                record = SimpleNamespace(topic=tp.topic,partition=0,offset=0,value=envelope,headers=[],timestamp=1795046400000)
-                return {tp:[record]}
+                return {tp: [SimpleNamespace(topic=tp.topic, partition=0, offset=i, value=value, headers=[],
+                                             timestamp=1795046400000) for i, value in enumerate(values)]}
             return {}
         def end_offsets(self, partitions):
-            return {tp:1}
+            return {tp:len(values)}
         def position(self, partition):
-            return 1 if self.delivered else 0
+            return len(values) if self.delivered else 0
         def commit(self, offsets):
             self.committed.update(offsets)
         def seek(self, partition, offset):
@@ -44,10 +51,11 @@ def test_fetch_budget_starts_after_assignment_and_preserves_first_records(tmp_pa
         time=lambda:clock[0],monotonic=lambda:clock[0],perf_counter=lambda:clock[0]))
     consumer=raw_consumer.RawConsumer(bronze_dir=tmp_path/'bronze')
     consumer.consumer=DelayedCoordinator()
-    result=consumer.consume_batch_once(topics=[tp.topic],max_records=1,timeout_ms=1000)
-    assert result['records_consumed']==result['records_valid']==1
-    assert result['records_dlq']==0
-    assert consumer.consumer.committed[tp].offset==1
+    result=consumer.consume_batch_once(topics=[tp.topic],max_records=len(values),timeout_ms=1000)
+    assert result['records_consumed'] == len(values)
+    assert result['records_valid'] == (2 if mixed_legacy_batch else 1)
+    assert result['records_dlq'] == int(mixed_legacy_batch)
+    assert consumer.consumer.committed[tp].offset == len(values)
     assert result['batches_written']
 
 
