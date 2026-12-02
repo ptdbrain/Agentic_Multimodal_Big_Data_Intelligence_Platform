@@ -459,3 +459,19 @@ def test_explicit_bronze_batches_never_fall_back_to_a_different_runtime_topic(mo
     monkeypatch.setattr('scripts.run_e2e_pipeline.SparkBatchETLJob',lambda:pytest.fail('Unpinned input reached the Spark engine'))
     with pytest.raises(ValueError,match='Pinned Bronze'):
         stage_4_spark_batch_silver_dq(batches_by_topic={'previous.products':['bronze/old.json']},include_prices=False)
+
+
+def test_airflow_metadata_child_does_not_inherit_source_schema_options(tmp_path, monkeypatch):
+    from operations.airflow_metadata import PREFIX, verify_terminal_run
+
+    owner = {"dag_id": "sentinel_source_simulation", "dag_run_id": "scheduled__2026-11-28T04:00:00+00:00"}
+    evidence = json.dumps({**owner, "metadata_backend": {"database": "airflow"}})
+    fake = tmp_path / "airflow-python"
+    # A source job's search_path hides Airflow's own tables (dag_run) from the scheduler DB.
+    fake.write_text(f"#!/bin/sh\n[ -z \"$PGOPTIONS\" ] || exit 1\necho '{PREFIX}{evidence}'\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("AIRFLOW_METADATA_PYTHON", str(fake))
+    monkeypatch.setenv("PGOPTIONS", "-c search_path=source_simulation")
+
+    assert verify_terminal_run(owner)["dag_run_id"] == owner["dag_run_id"]
+    assert os.environ["PGOPTIONS"] == "-c search_path=source_simulation"

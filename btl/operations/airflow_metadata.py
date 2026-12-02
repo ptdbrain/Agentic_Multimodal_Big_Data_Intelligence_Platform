@@ -46,8 +46,10 @@ def verify_terminal_run(owner):
     python = os.environ.get("AIRFLOW_METADATA_PYTHON")
     if not python or Path(python).absolute() == Path(sys.executable).absolute():
         return query_terminal_run(owner)
+    # A source job's PGOPTIONS search_path would hide Airflow's own tables in the scheduler DB.
+    env = {key: value for key, value in os.environ.items() if key != "PGOPTIONS"}
     child = subprocess.run(
-        [python, str(Path(__file__).resolve()), json.dumps(owner)], capture_output=True, text=True, timeout=45
+        [python, str(Path(__file__).resolve()), json.dumps(owner)], capture_output=True, text=True, timeout=45, env=env
     )
     if child.returncode:
         raise RuntimeError("Airflow metadata subprocess could not verify a terminal run; backend details withheld")
