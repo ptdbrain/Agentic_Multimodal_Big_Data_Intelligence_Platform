@@ -17,7 +17,7 @@ def run_source_task(config_path, job_id, action, **context):
         environment["SENTINEL_AIRFLOW_OWNER"] = json.dumps({"dag_id": ti.dag_id, "dag_run_id": run_id})
     else:
         environment.pop("SENTINEL_AIRFLOW_OWNER", None)
-    subprocess.run(
+    result = subprocess.run(
         [
             python,
             str(ROOT / "scripts/run_source_job.py"),
@@ -33,8 +33,15 @@ def run_source_task(config_path, job_id, action, **context):
         ],
         cwd=ROOT,
         env=environment,
-        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
+    # Airflow logs this process's stdout; a child writing to the raw fd only reached `docker logs`.
+    print(result.stdout, end="")
+    if result.returncode:
+        tail = "\n".join(result.stdout.splitlines()[-20:])
+        raise RuntimeError(f"Source job {job_id} {action} failed (exit {result.returncode}):\n{tail}")
 
 
 def configured_jobs():

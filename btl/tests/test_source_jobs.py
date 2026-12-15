@@ -1,5 +1,6 @@
 import json
 from datetime import date
+import subprocess
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -178,7 +179,8 @@ def test_source_task_uses_configured_processor_python_and_pins_scheduler_run(mon
     calls = []
     monkeypatch.setenv("SOURCE_JOB_PYTHON", "/private/processor/bin/python")
     monkeypatch.setattr(
-        "orchestration.dags.sentinel_sources.subprocess.run", lambda command, **kwargs: calls.append(command)
+        "orchestration.dags.sentinel_sources.subprocess.run",
+        lambda command, **kwargs: calls.append(command) or subprocess.CompletedProcess(command, 0, ""),
     )
     for action in ("capture", "process"):
         run_source_task(tmp_path / "jobs.yml", "tiki", action, run_id="scheduled__observed-clock")
@@ -361,3 +363,15 @@ def test_orphan_handoff_refuses_a_changed_receipt_or_payload(tmp_path, monkeypat
             action="process",
             capture=lambda *args: pytest.fail("must not recollect"),
         )
+
+
+def test_failed_source_job_reports_its_own_error_in_the_task_log(monkeypatch, tmp_path, capsys):
+    from orchestration.dags.sentinel_sources import run_source_task
+
+    child = tmp_path / "python"
+    child.write_text("#!/bin/sh\necho 'RuntimeError: Stage 2 verification failed' >&2\nexit 1\n")
+    child.chmod(0o755)
+    monkeypatch.setenv("SOURCE_JOB_PYTHON", str(child))
+    with pytest.raises(RuntimeError, match="Stage 2 verification failed"):
+        run_source_task(tmp_path / "jobs.yml", "tiki", "process", run_id="scheduled__observed-clock")
+    assert "Stage 2 verification failed" in capsys.readouterr().out

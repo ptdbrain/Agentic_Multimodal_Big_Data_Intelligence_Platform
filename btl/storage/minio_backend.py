@@ -41,8 +41,9 @@ class MinIOBackend:
         self._local_mirror = Path(local_dir) if local_dir is not None else Path(settings.storage.local_data_dir)
         
         http_client = urllib3.PoolManager(
-            timeout=urllib3.Timeout(connect=1.0, read=2.0),
-            retries=urllib3.Retry(total=1, connect=1, read=0)
+            # Right after boot MinIO answers slowly; a 2 s read with no retry aborted runs and stranded leases.
+            timeout=urllib3.Timeout(connect=3.0, read=30.0),
+            retries=urllib3.Retry(total=3, connect=1, read=2, backoff_factor=0.5)
         )
         self.client = Minio(
             self.endpoint,
