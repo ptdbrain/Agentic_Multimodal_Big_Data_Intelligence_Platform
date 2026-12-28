@@ -2,7 +2,7 @@ services:
   alert-worker:
     image: ${PRICE_ALERT_IMAGE:-sentinel-application:local}
     environment:
-      PRICE_ALERT_DATASET: ${PRICE_ALERT_DATASET:?Select a marketplace or simulation dataset}
+      PRICE_ALERT_DATASET: ${PRICE_ALERT_DATASET:-all}
     mem_limit: 256m
     depends_on:
       kafka:

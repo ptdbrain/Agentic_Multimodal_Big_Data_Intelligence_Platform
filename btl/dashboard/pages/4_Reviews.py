@@ -2,97 +2,84 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from dashboard import ui
-from dashboard.experience import search_frame, clear_keys, purchase_status
-from dashboard.utils import load_reviews_data, render_data_sources
+from dashboard.experience import clear_keys, group_repeated_reviews, purchase_status, search_frame
+from dashboard.schedule_status import extract_hot_keywords
+from dashboard.utils import load_reviews_data
 
-ui.setup_page(
-    "Lắng nghe đánh giá", "Đọc phản hồi thực tế, khám phá phân bố điểm và tìm những đánh giá bạn quan tâm.", "reviews"
-)
+ui.setup_page("Đánh giá", "Đọc nhận xét của khách và xem họ hay nhắc đến điều gì.", "reviews")
 with ui.warehouse() as db:
     reviews = load_reviews_data(db=db)
-render_data_sources(reviews)
 if reviews.empty:
     ui.empty_state(
-        "Chưa có đánh giá trong phạm vi này", "Dữ liệu đánh giá sẽ xuất hiện khi nguồn thu thập và xử lý thành công."
+        "Chưa có đánh giá", "Mở Nguồn dữ liệu ở thanh bên trái rồi chọn một loại dữ liệu khác."
     )
-    ui.footer()
     st.stop()
-with st.container(border=True):
-    a, b, c = st.columns([2, 1.3, 0.65])
-    query = a.text_input("Tìm đánh giá", placeholder="Nội dung, tiêu đề hoặc mã sản phẩm…", key="reviews_query")
-    stars = b.multiselect("Điểm đánh giá", [1, 2, 3, 4, 5], key="reviews_stars")
-    with c:
-        st.caption("Bộ lọc")
-        st.button("Xóa bộ lọc", on_click=clear_keys, args=("reviews_query", "reviews_stars"), width="stretch")
+with ui.card("1"):
+    a, b, c = st.columns([2, 1.3, 0.65], vertical_alignment="bottom")
+    query = a.text_input("Tìm đánh giá", placeholder="Ví dụ: pin, giao hàng", key="reviews_query")
+    stars = b.multiselect(
+        "Số sao", [1, 2, 3, 4, 5], format_func=lambda star: f"{star} ★", placeholder="Tất cả", key="reviews_stars"
+    )
+    c.button(
+        "Xóa bộ lọc", on_click=clear_keys, args=("reviews_query", "reviews_stars", "reviews_topic"), width="stretch"
+    )
+    texts = [
+        text for name in ("review_title", "review_text") if name in reviews for text in reviews[name].dropna().astype(str)
+    ]
+    topic = st.pills("Hay được nhắc đến", [word for word, _ in extract_hot_keywords(texts, top_n=8)], key="reviews_topic")
 shown = search_frame(reviews, query, ["review_id", "product_id", "review_title", "review_text"])
+if topic:
+    shown = search_frame(shown, topic, ["review_title", "review_text"])
 if stars:
     shown = shown.loc[pd.to_numeric(shown["rating"], errors="coerce").isin(stars)]
 ratings = pd.to_numeric(shown.get("rating", pd.Series(dtype=float)), errors="coerce")
 valid = ratings[ratings.between(1, 5)]
-for col, (title, value, note) in zip(
-    st.columns(3),
+high = int(valid.ge(4).sum())
+ui.metrics(
     [
-        ("Đánh giá phù hợp", ui.number(len(shown)), f"Trong {len(reviews):,} đánh giá đang phục vụ"),
-        (
-            "Điểm trung bình",
-            ui.number(valid.mean(), 2) if len(valid) else "Chưa có dữ liệu",
-            f"{len(valid):,} điểm hợp lệ",
-        ),
-        ("Đánh giá 4–5 sao", ui.number(int(valid.ge(4).sum())), "Phân nhóm theo điểm số, không phải dự đoán cảm xúc"),
-    ],
-):
-    with col:
-        ui.metric(title, value, note)
-st.write("")
-left, right = st.columns([1.3, 1], gap="large")
-with left:
-    with st.container(border=True):
-        st.subheader("Phân bố điểm đánh giá")
-        if not valid.empty:
-            counts = valid.value_counts().sort_index().rename_axis("rating").reset_index(name="count")
-            ui.chart(
-                px.bar(
-                    counts,
-                    x="rating",
-                    y="count",
-                    text="count",
-                    color_discrete_sequence=["#7560e9"],
-                    labels={"rating": "Điểm đánh giá", "count": "Số đánh giá"},
-                )
-            )
-        else:
-            ui.empty_state("Chưa có điểm hợp lệ", "Điểm thiếu hoặc ngoài khoảng 1–5 được giữ ngoài thống kê.")
-with right:
-    with st.container(border=True):
-        st.subheader("Xác minh mua hàng")
-        if "verified_purchase" in shown:
-            counts = (
-                shown["verified_purchase"]
-                .map(purchase_status)
-                .value_counts()
-                .rename_axis("status")
-                .reset_index(name="count")
-            )
-            ui.chart(px.pie(counts, names="status", values="count", hole=0.72, color_discrete_sequence=ui.COLORS))
-        else:
-            ui.empty_state(
-                "Nguồn chưa cung cấp xác minh", "Không suy đoán trạng thái mua hàng từ điểm hoặc nội dung đánh giá."
-            )
-with st.container(border=True):
-    st.subheader("Danh sách đánh giá")
+        ("Đánh giá", ui.number(len(shown)), f"Trong tổng số {ui.number(len(reviews))}"),
+        ("Điểm trung bình", ui.number(valid.mean(), 2) if len(valid) else "Chưa có dữ liệu", "Trên thang 5 sao"),
+        ("Đánh giá 4–5 sao", ui.number(high), f"{ui.number(high / len(valid) * 100)}% số đánh giá" if len(valid) else None),
+    ]
+)
+with ui.card("list"):
+    title, export = st.columns([5, 1], vertical_alignment="center")
+    title.subheader("Khách nói gì")
     if shown.empty:
-        ui.empty_state("Không tìm thấy đánh giá", "Thử xóa bộ lọc hoặc tìm một từ khóa khác.", "⌕")
+        ui.empty_state("Không tìm thấy đánh giá", "Thử từ khác hoặc bấm Xóa bộ lọc.", "search_off")
     else:
-        ui.download(shown, "danh-gia.csv")
+        with export:
+            ui.download(shown, "danh-gia.csv")
+        st.caption("Các đánh giá giống hệt nhau được gộp thành một dòng.")
         ui.table(
-            shown,
-            ["review_id", "product_id", "rating", "review_title", "review_text", "review_date", "source_name"],
-            height=380,
+            group_repeated_reviews(shown),
+            ["review_title", "review_text", "avg_rating", "repeat_count", "review_date"],
+            detail=["review_id"],
         )
-        with st.expander("Đọc nội dung đầy đủ"):
-            identifiers = shown["review_id"].astype(str).tolist()
-            selected = st.selectbox("Chọn đánh giá", identifiers, key="review_detail")
-            record = shown.loc[shown["review_id"].astype(str).eq(selected)].iloc[0]
-            st.write(str(record.get("review_title") or "Đánh giá không có tiêu đề"))
-            st.text(str(record.get("review_text") or "Chưa có nội dung"))
-ui.footer()
+left, right = st.columns([1.3, 1])
+with left, ui.card("stars"):
+    st.subheader("Số sao khách đã cho")
+    if not valid.empty:
+        counts = valid.value_counts().sort_index(ascending=False)
+        st.markdown(
+            "".join(
+                ui.bar_row_html("star", f"{star:g} sao", ui.number(count), count / counts.max())
+                for star, count in counts.items()
+            ),
+            unsafe_allow_html=True,
+        )
+    else:
+        ui.empty_state("Chưa có điểm", "Các đánh giá này không kèm số sao.", "star")
+with right, ui.card("verified"):
+    st.subheader("Đã xác minh mua hàng")
+    if "verified_purchase" in shown and not shown.empty:
+        counts = shown["verified_purchase"].map(purchase_status).value_counts()
+        st.markdown(
+            "".join(
+                ui.bar_row_html("verified_user", name, ui.number(count), count / len(shown))
+                for name, count in counts.items()
+            ),
+            unsafe_allow_html=True,
+        )
+    else:
+        ui.empty_state("Chưa có thông tin", "Nguồn dữ liệu không cho biết khách đã mua hàng hay chưa.", "info")

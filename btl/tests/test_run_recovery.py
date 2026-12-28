@@ -586,3 +586,106 @@ def test_airflow_dag_tasks_record_stage_checkpoints_and_support_mid_dag_resume(t
         out = apply_recovery(pf, p["plan_hash"], executor=dag_mod.recovery_stage_executor)
     assert out["status"] == "completed"
     assert load_manifest(start_res["manifest_path"]).status == "completed"
+
+
+def test_airflow_owner_with_retired_container_host_recovers_only_when_explicitly_declared(tmp_path, monkeypatch):
+    import socket
+    from operations.recovery import AirflowMetadataAdapter, apply_recovery, plan_recovery
+    from orchestration.run_manifest import RunLease, load_manifest, save_manifest
+    from scripts.recover_pipeline import main
+
+    # 1. Local owner on another host MUST ALWAYS refuse even if retired_hosts is supplied.
+    local_path, local_manifest = prepared_run()
+    local_manifest.owner = {"kind": "local", "hostname": "retired-local-box", "pids": [4242]}
+    save_manifest(local_manifest)
+    with pytest.raises(ValueError, match="same-host"):
+        plan_recovery(local_path, tmp_path / "local-refused.json", action="abort", retired_hosts={"retired-local-box"})
+    lease = RunLease("test")
+    lease.release(local_manifest.run_id)
+    lease.close()
+
+    # 2. Airflow owner with recorded PIDs on a replaced container host refuses by default,
+    # refuses if current hostname is passed as retired, and succeeds only when both
+    # Airflow metadata DB proves terminal state AND the retired container hostname is declared.
+    path, manifest = prepared_run()
+    manifest.owner = {
+        "kind": "airflow",
+        "dag_id": "sentinel_source_tiki",
+        "dag_run_id": "scheduled__2026-12-08T09:00:00+00:00",
+        "hostname": "retired-airflow-container-1a2b3c",
+        "pids": [4242],
+    }
+    save_manifest(manifest)
+
+    monkeypatch.setattr(
+        AirflowMetadataAdapter,
+        "verify_stopped",
+        lambda self, owner: {
+            "kind": "airflow",
+            "dag_id": owner["dag_id"],
+            "dag_run_id": owner["dag_run_id"],
+            "dag_state": "failed",
+            "task_states": {"collect": "failed"},
+            "metadata_backend": {"database": "airflow_meta"},
+        },
+    )
+
+    with pytest.raises(ValueError, match="same-host"):
+        plan_recovery(path, tmp_path / "default-refused.json", action="abort", airflow_adapter=AirflowMetadataAdapter())
+
+    with pytest.raises(ValueError, match="Current host|current host"):
+        plan_recovery(
+            path,
+            tmp_path / "self-retired.json",
+            action="abort",
+            airflow_adapter=AirflowMetadataAdapter(),
+            retired_hosts={socket.gethostname()},
+        )
+
+    plan_file = tmp_path / "retired-container-abort.json"
+    rc_plan = main(
+        [
+            "plan-recovery",
+            "--mode",
+            "test",
+            "--manifest",
+            path,
+            "--output",
+            str(plan_file),
+            "--recovery-action",
+            "abort",
+            "--airflow-metadata",
+            "--retired-host",
+            "retired-airflow-container-1a2b3c",
+        ]
+    )
+    assert rc_plan == 0
+    saved_plan = json.loads(plan_file.read_text())
+    wp = saved_plan["stopped_evidence"]["worker_processes"]
+    assert wp["kind"] == "retired_container_host"
+    assert wp["retired_hostname"] == "retired-airflow-container-1a2b3c"
+
+    # Applying without --retired-host must refuse because live re-verification cannot match pinned evidence
+    with pytest.raises(ValueError, match="same-host"):
+        apply_recovery(plan_file, saved_plan["plan_hash"], airflow_adapter=AirflowMetadataAdapter())
+
+    rc_abort = main(
+        [
+            "abort",
+            "--mode",
+            "test",
+            "--plan",
+            str(plan_file),
+            "--plan-hash",
+            saved_plan["plan_hash"],
+            "--airflow-metadata",
+            "--retired-host",
+            "retired-airflow-container-1a2b3c",
+        ]
+    )
+    assert rc_abort == 0
+    assert load_manifest(path).status == "aborted"
+    lease = RunLease("test")
+    lease.acquire("after-container-replacement")
+    lease.release("after-container-replacement")
+    lease.close()

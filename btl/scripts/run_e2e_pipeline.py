@@ -632,6 +632,26 @@ def stage_5_spark_gold_marts(
         )
         all_anomalies.extend(price_anoms)
 
+    try:
+        from analytics.anomaly.ml_anomaly import IsolationForestAnomalyDetector
+
+        df_prod_daily_ml = storage.read_gold_parquet("product_daily_stats")
+        df_price_daily_ml = pd.DataFrame()
+        if not df_prices.empty:
+            try:
+                df_price_daily_ml = storage.read_gold_parquet("price_daily_stats")
+            except FileNotFoundError:
+                df_price_daily_ml = pd.DataFrame()
+        ml_anoms = IsolationForestAnomalyDetector.detect_multivariate_anomalies(
+            df_prod_daily_ml,
+            df_price_daily_ml,
+            run_id=effective_run_id,
+            data_quality_status=anomaly_dq_status,
+        )
+        all_anomalies.extend(ml_anoms)
+    except FileNotFoundError:
+        pass
+
     if all_anomalies:
         for anom in all_anomalies:
             if not anom.get("event_id"):

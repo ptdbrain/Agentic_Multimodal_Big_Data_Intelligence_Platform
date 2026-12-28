@@ -6,140 +6,47 @@ ROOT = Path(__file__).resolve().parent
 
 
 def page_groups():
+    """Everyday pages first; the two named groups are collapsed in the sidebar."""
     import streamlit as st
     from dashboard.views.home import render_home
 
+    def page(file, title, icon, url_path):
+        return st.Page(str(ROOT / "pages" / file), title=title, icon=f":material/{icon}:", url_path=url_path)
+
     return [
         (
-            "KHÔNG GIAN LÀM VIỆC",
+            "",
             [
                 (
                     "home",
-                    st.Page(
-                        render_home, title="Trang chủ", icon=":material/space_dashboard:", url_path="home", default=True
-                    ),
+                    st.Page(render_home, title="Trang chủ", icon=":material/home:", url_path="home", default=True),
                 ),
-                (
-                    "overview",
-                    st.Page(
-                        str(ROOT / "pages/1_Overview.py"),
-                        title="Tổng quan",
-                        icon=":material/monitoring:",
-                        url_path="overview",
-                    ),
-                ),
+                ("search", page("11_Search.py", "Tìm kiếm", "search", "search")),
+                ("products", page("3_Products.py", "Sản phẩm", "shopping_bag", "products")),
+                ("reviews", page("4_Reviews.py", "Đánh giá", "star", "reviews")),
+                ("trends", page("5_Trends.py", "Xu hướng", "trending_up", "trends")),
+                ("anomalies", page("6_Anomalies.py", "Cảnh báo", "notifications", "anomalies")),
+                ("articles", page("8_Web_Content.py", "Bài viết", "article", "articles")),
             ],
         ),
         (
-            "PHÂN TÍCH DỮ LIỆU",
+            "Phân tích thêm",
             [
-                (
-                    "search",
-                    st.Page(
-                        str(ROOT / "pages/11_Search.py"),
-                        title="Tìm kiếm toàn văn",
-                        icon=":material/search:",
-                        url_path="search",
-                    ),
-                ),
-                (
-                    "basic",
-                    st.Page(
-                        str(ROOT / "pages/9_Basic_Analytics.py"),
-                        title="Phân tích cơ bản",
-                        icon=":material/bar_chart:",
-                        url_path="basic-analytics",
-                    ),
-                ),
-                (
-                    "products",
-                    st.Page(
-                        str(ROOT / "pages/3_Products.py"),
-                        title="Sản phẩm",
-                        icon=":material/shopping_bag:",
-                        url_path="products",
-                    ),
-                ),
-                (
-                    "reviews",
-                    st.Page(
-                        str(ROOT / "pages/4_Reviews.py"),
-                        title="Đánh giá",
-                        icon=":material/rate_review:",
-                        url_path="reviews",
-                    ),
-                ),
-                (
-                    "trends",
-                    st.Page(
-                        str(ROOT / "pages/5_Trends.py"),
-                        title="Xu hướng",
-                        icon=":material/auto_graph:",
-                        url_path="trends",
-                    ),
-                ),
-                (
-                    "articles",
-                    st.Page(
-                        str(ROOT / "pages/8_Web_Content.py"),
-                        title="Nội dung web",
-                        icon=":material/article:",
-                        url_path="articles",
-                    ),
-                ),
+                ("overview", page("1_Overview.py", "Tổng quan phân tích", "pie_chart", "overview")),
+                ("basic", page("9_Basic_Analytics.py", "Phân tích cơ bản", "bar_chart", "basic-analytics")),
                 (
                     "retail-history",
-                    st.Page(
-                        str(ROOT / "pages/13_Retail_History.py"), title="Giao dịch lịch sử",
-                        icon=":material/receipt_long:", url_path="retail-history",
-                    ),
+                    page("13_Retail_History.py", "Giao dịch lịch sử", "receipt_long", "retail-history"),
                 ),
             ],
         ),
         (
-            "VẬN HÀNH",
+            "Quản trị",
             [
-                (
-                    "streaming",
-                    st.Page(
-                        str(ROOT / "pages/10_Streaming.py"),
-                        title="Luồng đang xử lý",
-                        icon=":material/stream:",
-                        url_path="streaming",
-                    ),
-                ),
-                (
-                    "anomalies",
-                    st.Page(
-                        str(ROOT / "pages/6_Anomalies.py"),
-                        title="Bất thường",
-                        icon=":material/report:",
-                        url_path="anomalies",
-                    ),
-                ),
-                (
-                    "lineage",
-                    st.Page(str(ROOT / "pages/12_Lineage.py"), title="Truy vết dữ liệu",
-                            icon=":material/fact_check:", url_path="lineage"),
-                ),
-                (
-                    "pipeline",
-                    st.Page(
-                        str(ROOT / "pages/2_Pipeline.py"),
-                        title="Luồng dữ liệu",
-                        icon=":material/account_tree:",
-                        url_path="pipeline",
-                    ),
-                ),
-                (
-                    "quality",
-                    st.Page(
-                        str(ROOT / "pages/7_Data_Quality.py"),
-                        title="Chất lượng dữ liệu",
-                        icon=":material/verified_user:",
-                        url_path="quality",
-                    ),
-                ),
+                ("pipeline", page("2_Pipeline.py", "Quy trình xử lý", "account_tree", "pipeline")),
+                ("streaming", page("10_Streaming.py", "Xử lý trực tuyến", "stream", "streaming")),
+                ("quality", page("7_Data_Quality.py", "Chất lượng dữ liệu", "verified_user", "quality")),
+                ("lineage", page("12_Lineage.py", "Truy vết dữ liệu", "fact_check", "lineage")),
             ],
         ),
     ]

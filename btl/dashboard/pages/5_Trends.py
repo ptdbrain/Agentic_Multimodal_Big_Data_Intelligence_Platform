@@ -1,38 +1,37 @@
+"""How ratings and prices move over time, with optional grouping by brand, category or seller."""
+
 import pandas as pd
-import streamlit as st
 import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
 from analytics.basic import build_basic_report, price_sample_by_day, source_groups
 from analytics.trend.trends import TrendAnalyzer
 from dashboard import ui
 from dashboard.experience import options
-from dashboard.utils import load_reviews_data, render_data_sources, render_analytics_quality
+from dashboard.utils import load_reviews_data
 
-ui.setup_page(
-    "Diễn biến & xu hướng", "Theo dõi điểm đánh giá theo thời gian với cửa sổ quan sát và độ bao phủ rõ ràng.", "trends"
-)
+ui.setup_page("Xu hướng", "Khách hài lòng hơn hay kém đi, giá tăng hay giảm theo thời gian.", "trends")
 with ui.warehouse() as db:
     reviews = load_reviews_data(db=db)
     products = db.read_table("products")
     prices = db.read_table("price_daily_stats")
-render_data_sources(reviews)
 if reviews.empty and prices.empty:
-    ui.empty_state(
-        "Chưa đủ dữ liệu để phân tích xu hướng", "Cần đánh giá có ngày quan sát hợp lệ trong phạm vi đang chọn."
-    )
-    ui.footer()
+    ui.empty_state("Chưa có dữ liệu theo thời gian", "Mở Nguồn dữ liệu ở thanh bên trái rồi chọn một loại dữ liệu khác.")
     st.stop()
-with st.container(border=True):
-    a, b = st.columns(2)
-    window = a.slider("Cửa sổ trung bình (ngày)", 3, 30, 7, 1)
-    threshold = b.slider("Ngưỡng đánh giá tích cực (sao)", 3.0, 5.0, 4.0, 0.5)
-    st.caption("Phân nhóm tích cực/tiêu cực theo điểm số. Ngày thiếu không được coi là ngày có 0 đánh giá.")
+with ui.card("filters"):
     groups = source_groups(products, reviews, prices)
-    source = st.selectbox("Nhóm nguồn", groups, key="trend_source") if len(groups) > 1 else next(iter(groups), None)
-    controls = st.columns(3)
+    source = (
+        st.selectbox("Nhóm nguồn", groups, key="trend_source", format_func=lambda g: ui.SOURCE_GROUPS.get(g, g))
+        if len(groups) > 1
+        else next(iter(groups), None)
+    )
     selected = {}
-    for control, column, label in zip(controls, ("brand", "category", "seller"), ("Thương hiệu", "Danh mục", "Nhà bán")):
-        selected[column] = control.multiselect(label, options(products, column), key=f"trend_{column}")
-    st.caption("Các bộ lọc phân nhóm theo danh mục hiện tại. Khi áp dụng cho lịch sử, nhà bán là nhà bán đang được ghi nhận cho sản phẩm.")
+    for control, column, label in zip(st.columns(3), ("brand", "category", "seller"), ("Thương hiệu", "Danh mục", "Nhà bán")):
+        selected[column] = control.multiselect(label, options(products, column), placeholder="Tất cả", key=f"trend_{column}")
+    with st.expander("Tùy chỉnh cách tính"):
+        a, b = st.columns(2)
+        window = a.slider("Tính trung bình trên bao nhiêu ngày", 3, 30, 7, 1)
+        threshold = b.slider("Từ mấy sao được xem là đánh giá cao", 3.0, 5.0, 4.0, 0.5)
 if source is not None:
     review_groups = reviews.get("source_group", pd.Series("unverified", index=reviews.index, dtype=object))
     reviews = reviews.loc[review_groups.fillna("unverified").replace("", "unverified").eq(source)]
@@ -46,81 +45,92 @@ if any(selected.values()) and not reviews.empty:
         reviews = reviews.loc[reviews["product_id"].isin(catalog["product_id"])]
     else:
         reviews = reviews.iloc[:0]
+
+daily = TrendAnalyzer.daily_review_trends(
+    reviews, rolling_window=window, positive_threshold=threshold, negative_threshold=2.0
+)
+if daily.empty:
+    right = st.container()
+    ui.empty_state("Chưa có đánh giá kèm ngày", "Thử bỏ bớt bộ lọc.", "show_chart")
+else:
+    buckets, date_format, unit = ui.time_buckets(daily["date"])
+    insufficient = daily["trend_status"].eq("insufficient_data")
+    with ui.card("rating"):
+        st.subheader("Điểm đánh giá trung bình")
+        figure = go.Figure()
+        figure.add_scatter(
+            x=daily["date"],
+            y=daily["avg_rating"],
+            name="Từng ngày",
+            mode="markers",
+            marker=dict(size=8, color=ui.COLORS[0], opacity=0.55),
+        )
+        figure.add_scatter(
+            x=daily["date"],
+            y=daily["rolling_avg_rating"].mask(insufficient),
+            name=f"Trung bình {window} ngày",
+            mode="lines",
+            line=dict(color=ui.COLORS[1], width=3),
+        )
+        figure.update_layout(hovermode="x unified")
+        figure.update_yaxes(ticksuffix=" ★")
+        ui.chart(figure, 320, date_format=date_format)
+        if insufficient.any():
+            st.caption(f"Đường trung bình chỉ hiện ở những ngày có đủ dữ liệu của {window} ngày gần nhất.")
+    left, right = st.columns(2)
+    with left, ui.card("balance"):
+        st.subheader(f"Đánh giá cao và đánh giá thấp mỗi {unit}")
+        st.caption(f"Cột phía trên: từ {ui.number(threshold, int(threshold % 1 > 0))} sao. Cột phía dưới: từ 2 sao trở xuống.")
+        balance = daily.groupby(buckets)[["positive_count", "negative_count"]].sum()
+        figure = go.Figure()
+        for column, name, color, sign in (
+            ("positive_count", "Đánh giá cao", ui.COLORS[0], 1),
+            ("negative_count", "Đánh giá thấp", ui.COLORS[1], -1),
+        ):
+            figure.add_bar(
+                x=balance.index,
+                y=balance[column] * sign,
+                name=name,
+                marker_color=color,
+                customdata=balance[column],
+                hovertemplate="%{customdata}",
+            )
+        figure.update_layout(barmode="relative", bargap=0.25, hovermode="x unified")
+        figure.update_yaxes(showticklabels=False)
+        ui.chart(figure, 300, date_format=date_format)
+
 try:
     price_report = build_basic_report(
         products, None, prices, source_group=source, brands=selected["brand"],
         categories=selected["category"], sellers=selected["seller"],
     )
 except ValueError as error:
-    st.warning(str(error))
+    right.warning(str(error))
 else:
     sampled = price_sample_by_day(price_report.price_daily)
     if not sampled.empty:
-        with st.container(border=True):
-            st.subheader("Giá quan sát theo ngày")
-            st.caption("Mỗi sản phẩm có trọng số như nhau. Cột vào mẫu và rời mẫu so với ngày có quan sát trước đó giúp nhận biết khi thành phần mẫu thay đổi.")
-            ui.chart(px.line(
-                sampled, x="date", y="avg_price", facet_row="currency", markers=True,
-                hover_data=["product_count", "common_products", "entered_products", "exited_products"],
-                labels={"date": "Ngày (UTC)", "avg_price": "Giá trung bình", "currency": "Đơn vị"},
-            ).update_yaxes(matches=None))
-            ui.table(sampled)
-            ui.download(sampled, "xu-huong-gia-theo-nhom.csv")
-daily = TrendAnalyzer.daily_review_trends(
-    reviews, rolling_window=window, positive_threshold=threshold, negative_threshold=2.0
-)
-if daily.empty:
-    ui.empty_state(
-        "Chưa có mốc thời gian hợp lệ",
-        "Các bản ghi thiếu thời gian vẫn được giữ trong dữ liệu, không được đưa vào xu hướng theo ngày.",
-    )
-    ui.footer()
-    st.stop()
-insufficient = daily["trend_status"].eq("insufficient_data")
-if insufficient.any():
-    st.warning("Chưa đủ độ bao phủ theo ngày hoặc số mẫu; đường trung bình được ẩn tại các ngày chưa đủ dữ liệu.")
-plot = daily.copy()
-plot.loc[insufficient, "rolling_avg_rating"] = float("nan")
-with st.container(border=True):
-    st.subheader("Phản hồi tích cực & tiêu cực")
-    ui.chart(
-        px.line(
+        with right, ui.card("price"):
+            st.subheader("Giá trung bình mỗi ngày")
+            figure = px.line(
+                sampled,
+                x="date",
+                y="avg_price",
+                facet_row="currency",
+                color_discrete_sequence=[ui.COLORS[2]],
+                hover_data=["product_count"],
+                labels={"date": "Ngày", "avg_price": "Giá trung bình", "currency": "Tiền tệ", "product_count": "Số sản phẩm"},
+            ).update_yaxes(matches=None)
+            figure.update_traces(line_width=3)
+            ui.chart(figure, 300, date_format=ui.time_buckets(sampled["date"])[1])
+            with st.expander("Xem bảng số liệu"):
+                st.caption("Giá trung bình có thể đổi do sản phẩm được thêm hoặc bớt, không chỉ do tăng giảm giá.")
+                ui.table(sampled)
+                ui.download(sampled, "xu-huong-gia-theo-nhom.csv")
+if not daily.empty:
+    with st.expander("Xem bảng số liệu đánh giá"):
+        ui.table(
             daily,
-            x="date",
-            y=["positive_count", "negative_count"],
-            color_discrete_map={"positive_count": "#20b5a2", "negative_count": "#ea8b83"},
-            labels={"date": "Ngày", "value": "Số đánh giá", "variable": "Nhóm điểm"},
-        ),
-        340,
-    )
-with st.container(border=True):
-    st.subheader("Diễn biến điểm trung bình")
-    st.caption("Trung bình trượt được tính theo số mẫu đánh giá, không trung bình đều giữa các ngày.")
-    ui.chart(
-        px.line(
-            plot,
-            x="date",
-            y=["avg_rating", "rolling_avg_rating"],
-            color_discrete_map={"avg_rating": "#b7becf", "rolling_avg_rating": "#7560e9"},
-            labels={"date": "Ngày", "value": "Điểm đánh giá", "variable": "Chuỗi"},
-        ),
-        320,
-    )
-with st.expander("Dữ liệu và độ bao phủ cửa sổ"):
-    ui.download(daily, "xu-huong.csv")
-    ui.table(
-        daily[
-            [
-                "date",
-                "rating_sample_size",
-                "rolling_rating_sample_size",
-                "observed_days",
-                "missing_days",
-                "baseline_start",
-                "baseline_end",
-                "trend_status",
-            ]
-        ]
-    )
-render_analytics_quality(reviews)
-ui.footer()
+            ["date", "avg_rating", "rating_sample_size", "positive_count", "negative_count", "missing_days"],
+            detail=["rolling_rating_sample_size", "observed_days", "baseline_start", "baseline_end", "trend_status"],
+        )
+        ui.download(daily, "xu-huong.csv")

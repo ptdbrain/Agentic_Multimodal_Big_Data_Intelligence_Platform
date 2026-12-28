@@ -71,3 +71,85 @@ def test_price_stream_evaluates_across_utc_midnight_and_tolerates_minor_clock_sk
         skewed_ts = (checked_midnight + timedelta(milliseconds=500)).isoformat()
         skewed_event = envelope("ntp-skew", skewed_ts, 310)
         assert stage_price_event(store, "source", 0, 11, skewed_event, checked_midnight, cfg) == "evaluated"
+
+
+def test_statistical_config_reads_stream_history_and_min_windows_from_settings(monkeypatch):
+    from config.settings import settings
+
+    assert StatisticalConfig.from_settings().history_hours == 24
+    assert StatisticalConfig.from_settings().min_windows == 12
+    assert StatisticalConfig.from_settings().sha256 == StatisticalConfig().sha256
+
+    monkeypatch.setattr(settings.analytics, "stream_history_hours", 168, raising=False)
+    monkeypatch.setattr(settings.analytics, "stream_min_windows", 4, raising=False)
+    custom = StatisticalConfig.from_settings()
+    assert custom.history_hours == 168
+    assert custom.min_windows == 4
+
+
+def test_alert_worker_resolves_comma_separated_and_all_commerce_price_datasets(tmp_path):
+    import yaml
+    from types import SimpleNamespace
+    from serving.registry import DatasetRegistry
+    from scripts.run_alert_worker import resolve_price_bindings, worker_loop
+
+    records = []
+    for key, kind, group, is_pg, has_prices in [
+        ("tiki", "commerce", "marketplace", True, True),
+        ("web", "web", "web_content", True, False),
+        ("sim-marketplace", "commerce", "simulation", True, True),
+        ("local-only", "commerce", "simulation", False, True),
+    ]:
+        env = tmp_path / f"{key}.env"
+        lines = (
+            [
+                "POSTGRES_HOST=postgres",
+                "POSTGRES_PORT=5432",
+                "POSTGRES_USER=sentinel",
+                "POSTGRES_PASSWORD=secret",
+                "POSTGRES_DB=dw",
+                "KAFKA_BOOTSTRAP_SERVERS=kafka:9092",
+            ]
+            if is_pg
+            else ["RUNTIME_MODE=test", f"SQLITE_DB_PATH={tmp_path / (key + '.sqlite')}"]
+        )
+        if has_prices:
+            lines.append(f"KAFKA_TOPIC_PRICES={key}-prices")
+        env.write_text("\n".join(lines) + "\n")
+        env.chmod(0o600)
+        records.append(
+            {
+                "id": key,
+                "label": key,
+                "kind": kind,
+                "source_group": group,
+                "postgres_schema": key.replace("-", "_"),
+                "bucket": f"{key}-bucket",
+                "environment_file": str(env),
+            }
+        )
+    reg_path = tmp_path / "serving.yml"
+    reg_path.write_text(yaml.safe_dump({"version": 1, "datasets": records}))
+    reg_path.chmod(0o600)
+    registry = DatasetRegistry.load(reg_path)
+
+    assert resolve_price_bindings(registry, None) == []
+    assert [b.id for b in resolve_price_bindings(registry, "tiki")] == ["tiki"]
+    assert [b.id for b in resolve_price_bindings(registry, "tiki, sim-marketplace")] == ["tiki", "sim-marketplace"]
+    assert [b.id for b in resolve_price_bindings(registry, "all")] == ["tiki", "sim-marketplace"]
+
+    polled = []
+    import scripts.run_price_alert_stream as stream_mod
+    import scripts.run_alert_worker as worker_mod
+
+    orig_consume = stream_mod.consume_price_batch
+    orig_deliver = worker_mod.deliver_notifications
+    try:
+        stream_mod.consume_price_batch = lambda store, consumer, source, timeout_ms=200: polled.append(source) or {}
+        worker_mod.deliver_notifications = lambda binding: 0
+        args = SimpleNamespace(registry=reg_path, once=True)
+        worker_loop(args, [("s1", "c1", "src-tiki"), ("s2", "c2", "src-sim-mkt")])
+    finally:
+        stream_mod.consume_price_batch = orig_consume
+        worker_mod.deliver_notifications = orig_deliver
+    assert polled == ["src-tiki", "src-sim-mkt"]

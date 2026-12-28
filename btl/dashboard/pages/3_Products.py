@@ -1,125 +1,106 @@
-"""Explore the catalog with explicit source scope and combinable filters."""
+"""Explore the catalog with explicit source scope, combinable filters, Price-vs-Rating Scatter & Price Box Plot."""
 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 from analytics.descriptive.stats import DescriptiveStats
 from dashboard import ui
-from dashboard.experience import filter_catalog, options, page_slice, clear_keys, price_comparison
-from dashboard.utils import load_catalog_data, load_reviews_data, render_data_sources, render_analytics_quality
+from dashboard.experience import clear_keys, filter_catalog, options, page_slice, price_comparison
+from dashboard.utils import load_catalog_data, load_reviews_data, render_analytics_quality
 
-ui.setup_page(
-    "Khám phá sản phẩm", "Tìm sản phẩm, so sánh điểm đánh giá và đọc dữ liệu giá theo đúng đơn vị quan sát.", "products"
-)
+ui.setup_page("Sản phẩm", "Tìm sản phẩm, xem điểm đánh giá và so sánh giá.", "products")
 with ui.warehouse() as db:
     products = load_catalog_data(db=db)
     reviews = load_reviews_data(db=db)
-render_data_sources(products, reviews)
 if products.empty:
     ui.empty_state(
-        "Chưa có sản phẩm trong phạm vi này", "Chọn một phạm vi dữ liệu khác hoặc hoàn tất lượt thu thập sản phẩm."
+        "Chưa có sản phẩm", "Mở Nguồn dữ liệu ở thanh bên trái rồi chọn một loại dữ liệu khác."
     )
-    ui.footer()
     st.stop()
 metrics = DescriptiveStats.compute_product_metrics(reviews, products)
-with st.container(border=True):
+with ui.card("1"):
     query = st.text_input(
         "Tìm sản phẩm",
-        placeholder="Tên sản phẩm, thương hiệu hoặc mã sản phẩm…",
+        placeholder="Ví dụ: iPhone 15, Samsung",
         key="catalog_query",
         on_change=clear_keys,
         args=("catalog_page",),
     )
-    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1, 0.7])
+    c1, c2, c3, c4, c5 = st.columns([1.2, 1.2, 1, 1.1, 0.8], vertical_alignment="bottom")
     brands = c1.multiselect(
-        "Thương hiệu", options(metrics, "brand"), key="catalog_brands", on_change=clear_keys, args=("catalog_page",)
+        "Thương hiệu", options(metrics, "brand"), placeholder="Tất cả", key="catalog_brands", on_change=clear_keys, args=("catalog_page",)
     )
     categories = c2.multiselect(
-        "Danh mục", options(metrics, "category"), key="catalog_categories", on_change=clear_keys, args=("catalog_page",)
+        "Danh mục", options(metrics, "category"), placeholder="Tất cả", key="catalog_categories", on_change=clear_keys, args=("catalog_page",)
     )
     sources = c3.multiselect(
-        "Nguồn", options(metrics, "source_name"), key="catalog_sources", on_change=clear_keys, args=("catalog_page",)
+        "Nguồn", options(metrics, "source_name"), placeholder="Tất cả", key="catalog_sources", on_change=clear_keys, args=("catalog_page",)
     )
-    with c4:
-        st.caption("Bộ lọc")
-        st.button(
-            "Xóa bộ lọc",
-            key="catalog_reset",
-            on_click=clear_keys,
-            args=(
-                "catalog_query",
-                "catalog_brands",
-                "catalog_categories",
-                "catalog_sources",
-                "catalog_minimum",
-                "catalog_page",
-            ),
-            width="stretch",
-        )
-with st.expander("Thêm bộ lọc điểm đánh giá"):
-    minimum = st.slider(
-        "Điểm tối thiểu",
+    minimum = c4.slider(
+        "Điểm từ",
         0.0,
         5.0,
         0.0,
         0.5,
+        format="%.1f ★",
         key="catalog_minimum",
-        help="Chọn 0 để giữ cả sản phẩm chưa có điểm.",
+        help="Để ở 0 nếu muốn xem cả sản phẩm chưa có điểm.",
         on_change=clear_keys,
         args=("catalog_page",),
+    )
+    c5.button(
+        "Xóa bộ lọc",
+        key="catalog_reset",
+        on_click=clear_keys,
+        args=(
+            "catalog_query",
+            "catalog_brands",
+            "catalog_categories",
+            "catalog_sources",
+            "catalog_minimum",
+            "catalog_page",
+        ),
+        width="stretch",
     )
 filtered = filter_catalog(
     metrics, query=query, brands=brands, categories=categories, sources=sources, minimum_rating=minimum
 )
-c1, c2, c3 = st.columns(3)
-with c1:
-    ui.metric("Sản phẩm tìm thấy", ui.number(len(filtered)), f"Trong {len(products):,} sản phẩm của phạm vi đang chọn")
-with c2:
-    ui.metric("Thương hiệu", ui.number(filtered["brand"].nunique()) if "brand" in filtered else "Chưa có dữ liệu")
-with c3:
-    sample = pd.to_numeric(filtered.get("rating_sample_size", pd.Series(dtype=float)), errors="coerce").sum()
-    ui.metric("Mẫu điểm hợp lệ", ui.number(sample), "Giữ riêng số đánh giá trên sàn và số đã thu")
-st.write("")
-catalog_tab, position_tab = st.tabs(["Danh mục sản phẩm", "So sánh giá & đánh giá"])
+catalog_tab, position_tab, dist_tab = st.tabs(["Danh sách", "Giá và điểm đánh giá", "Khoảng giá"])
 with catalog_tab:
     if filtered.empty:
-        ui.empty_state("Không tìm thấy sản phẩm", "Thử từ khóa ngắn hơn hoặc xóa bộ lọc hiện tại.", "⌕")
+        ui.empty_state("Không tìm thấy sản phẩm", "Thử từ khóa ngắn hơn hoặc xóa bộ lọc hiện tại.", "search_off")
     else:
-        toolbar, export = st.columns([3, 1])
+        toolbar, switch, export = st.columns([4, 1.2, 1], vertical_alignment="center")
         with toolbar:
-            st.caption(f"{len(filtered):,} sản phẩm phù hợp · Giá giữ nguyên đơn vị nguồn")
+            st.markdown(f"**{ui.number(len(filtered))} sản phẩm** trong tổng số {ui.number(len(products))}")
+        view = switch.segmented_control(
+            "Cách hiển thị", ["Thẻ", "Bảng"], default="Thẻ", key="catalog_view", label_visibility="collapsed"
+        )
         with export:
             ui.download(filtered, "san-pham.csv")
-        size = 20
+        size = 24
         _, current, pages = page_slice(filtered, st.session_state.get("catalog_page", 1), size)
         if st.session_state.get("catalog_page", 1) != current:
             st.session_state["catalog_page"] = current
-        ui.table(
-            page_slice(filtered, current, size)[0],
-            [
-                "product_id",
-                "product_name",
-                "brand",
-                "category",
-                "price",
-                "currency",
-                "avg_rating",
-                "review_count",
-                "catalog_review_count",
-                "rating_sample_size",
-                "source_name",
-            ],
-        )
-        a, b = st.columns([1, 4])
+        visible = page_slice(filtered, current, size)[0]
+        if view == "Bảng":
+            ui.table(
+                visible,
+                ["product_name", "brand", "category", "price", "currency", "avg_rating", "review_count"],
+                detail=["product_id", "catalog_review_count", "rating_sample_size", "source_name"],
+            )
+        else:
+            st.markdown(ui.product_grid_html(visible), unsafe_allow_html=True)
+        a, b = st.columns([1, 5], vertical_alignment="bottom")
         with a:
             st.number_input("Trang", min_value=1, max_value=pages, step=1, key="catalog_page")
         with b:
-            st.caption(f"Trang {current}/{pages} · Tối đa {size} sản phẩm mỗi trang")
+            st.caption(f"trên {pages} trang")
 with position_tab:
     if {"price", "avg_rating", "review_count", "brand"}.issubset(filtered):
         plotted = price_comparison(filtered)
         st.caption(
-            "Mỗi đơn vị tiền tệ có một biểu đồ riêng. Chỉ hiển thị sản phẩm có giá, đơn vị tiền tệ và điểm hợp lệ; không tự quy đổi giá."
+            "Mỗi chấm là một sản phẩm; chấm càng to càng có nhiều đánh giá. Đưa chuột vào chấm để xem tên."
         )
         if not plotted.empty:
             ui.chart(
@@ -128,17 +109,46 @@ with position_tab:
                     x="price",
                     y="avg_rating",
                     size="review_count",
-                    color="brand",
+                    size_max=16,
                     facet_col="currency",
                     hover_name="product_name",
-                    labels={"price": "Giá theo đơn vị nguồn", "avg_rating": "Điểm trung bình", "brand": "Thương hiệu"},
+                    hover_data=["brand"],
+                    labels={
+                        "price": "Giá",
+                        "avg_rating": "Điểm trung bình",
+                        "brand": "Thương hiệu",
+                        "review_count": "Số đánh giá",
+                        "currency": "Tiền tệ",
+                    },
                     color_discrete_sequence=ui.COLORS,
                 ).update_xaxes(matches=None),
-                400,
+                390,
             )
         else:
             ui.empty_state(
-                "Chưa đủ dữ liệu để so sánh", "Biểu đồ cần cả giá và điểm đánh giá hợp lệ của cùng sản phẩm."
+                "Chưa đủ dữ liệu để so sánh", "Cần sản phẩm có cả giá và điểm đánh giá."
             )
+with dist_tab:
+    st.subheader("Khoảng giá theo ngành hàng")
+    st.caption("Vạch giữa hộp là mức giá ở giữa; hộp chứa một nửa số sản phẩm của ngành hàng.")
+    if {"price", "currency"}.issubset(filtered.columns):
+        valid_p = filtered.copy()
+        valid_p["price"] = pd.to_numeric(valid_p["price"], errors="coerce")
+        valid_p = valid_p.loc[valid_p["price"].gt(0) & valid_p["currency"].notna() & valid_p["currency"].astype(str).str.strip().ne("")]
+        if not valid_p.empty:
+            group_col = "category" if "category" in valid_p.columns else "brand"
+            valid_p[group_col] = valid_p[group_col].fillna("Khác").astype(str)
+            fig_box = px.box(
+                valid_p,
+                x=group_col,
+                y="price",
+                facet_col="currency",
+                points="outliers",
+                color_discrete_sequence=ui.COLORS,
+                labels={group_col: "", "price": "Giá", "currency": "Tiền tệ"},
+            ).update_yaxes(matches=None)
+            fig_box.update_layout(showlegend=False)
+            ui.chart(fig_box, 390)
+        else:
+            ui.empty_state("Chưa có giá", "Cần sản phẩm có giá và đơn vị tiền tệ.")
 render_analytics_quality(metrics)
-ui.footer()

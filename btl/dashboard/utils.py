@@ -49,13 +49,6 @@ def load_gold_mart(mart_name: str) -> pd.DataFrame:
     return _load_table(mart_name)
 
 
-def render_data_sources(*frames: pd.DataFrame) -> None:
-    import streamlit as st
-
-    sources = sorted({frame.attrs.get("data_source", "Unknown") for frame in frames})
-    st.caption("Nguồn đang đọc: " + ", ".join(sources))
-
-
 def summarize_analytics_frame(frame: pd.DataFrame) -> dict:
     """Return provenance/coverage metadata for dashboard captions and warnings."""
     if frame is None or frame.empty:
@@ -141,19 +134,14 @@ def open_dashboard_db(kind="commerce"):
             choices = registry.choices(data_kind, scope)
             ids = [item.id for item in choices]
             current = st.session_state.get(key)
-            chosen[data_kind] = current if current in ids else (ids[0] if ids else None)
+            default_id = "sim-marketplace" if (scope == "all" and "sim-marketplace" in ids) else (ids[0] if ids else None)
+            chosen[data_kind] = current if current in ids else default_id
         context = ServingContext(registry, chosen["commerce"], chosen["web"], scope)
         result = DashboardSources(context)
         if result._db("articles" if kind == "web" else "products") is None:
             raise ConnectionError("Chưa có nguồn phù hợp với trang và phạm vi đang chọn")
         return result
     return DashboardDB(data_scope=scope)
-
-
-def render_sidebar_source():
-    from dashboard.ui import sidebar
-
-    sidebar()
 
 
 def selected_dataset_lake():

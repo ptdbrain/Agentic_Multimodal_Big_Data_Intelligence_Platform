@@ -92,6 +92,9 @@ def test_product_page_search_and_reset_keep_real_result_counts():
     warehouse.close()
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard/pages/3_Products.py")).run(timeout=20)
     assert not app.exception
+    # Cards are the default view; the table keeps the full columns
+    assert not app.dataframe and any("product-grid" in m.value for m in app.markdown)
+    app.segmented_control(key="catalog_view").set_value("Bảng").run()
     search = next(x for x in app.text_input if x.label == "Tìm sản phẩm")
     search.set_value("op lung").run()
     assert not app.exception
@@ -171,3 +174,39 @@ def test_price_comparison_keeps_units_separate_and_excludes_unknown_currency():
     assert result["currency"].tolist() == ["USD", "VND"]
     assert result["price"].tolist() == [100, 2000000]
     assert pd.isna(frame.loc[2, "currency"])
+
+
+def test_sidebar_css_preserves_material_icon_font_and_anomalies_read_beyond_100_rows():
+    from pathlib import Path
+    from dashboard.db_connector import DashboardDB
+    from database.warehouse import WarehouseManager
+
+    css = (Path(__file__).resolve().parents[1] / "dashboard/assets/theme.css").read_text(encoding="utf-8")
+    assert '[data-testid="stSidebar"] *{font-family:inherit}' not in css
+
+    warehouse = WarehouseManager(mode="test")
+    warehouse.initialize_schema()
+    rows = pd.DataFrame(
+        [
+            {
+                "event_id": f"ev_{i:04d}",
+                "entity_type": "product",
+                "entity_id": f"p_{i % 10}",
+                "anomaly_type": "ML_ISOLATION_FOREST" if i % 4 == 0 else "RATING_DROP",
+                "score": 0.72,
+                "timestamp": f"2026-12-{(i % 28) + 1:02d}T00:00:00Z",
+                "description": "test anomaly",
+                "run_id": "run_test",
+                "data_quality_status": "valid",
+                "source_group": "marketplace",
+            }
+            for i in range(150)
+        ]
+    )
+    warehouse.upsert_dataframe("anomaly_events", rows, ["event_id"])
+    warehouse.close()
+
+    from contextlib import closing
+    with closing(DashboardDB(mode="test")) as db:
+        fetched = db.get_anomaly_events()
+    assert len(fetched) == 150

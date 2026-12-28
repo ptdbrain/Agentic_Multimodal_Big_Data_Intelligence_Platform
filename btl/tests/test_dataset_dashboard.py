@@ -62,7 +62,7 @@ def test_app_selects_commerce_and_article_sources_independently(tmp_path, monkey
     assert before == {k: v for k, v in os.environ.items() if k.startswith("POSTGRES") or k == "PGOPTIONS"}
     app.switch_page("pages/10_Streaming.py").run(timeout=25)
     assert not app.exception
-    assert any("Chưa có generation" in item.value for item in app.markdown)
+    assert any("Chưa bật xử lý trực tuyến" in item.value for item in app.markdown)
     app.switch_page("pages/11_Search.py").run(timeout=25)
     assert not app.exception
     assert any("Chỉ mục chưa sẵn sàng" in item.value for item in app.markdown)

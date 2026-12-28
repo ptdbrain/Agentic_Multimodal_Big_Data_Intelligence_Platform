@@ -33,6 +33,19 @@ DEFAULT_SEEDS: Dict[str, str] = {
     "bluetooth_headphones": "https://tiki.vn/tai-nghe-bluetooth/c1811",
 }
 
+ACCESSORY_KEYWORDS: Tuple[str, ...] = (
+    "ốp lưng",
+    "bao da",
+    "kính cường lực",
+    "miếng dán",
+    "dây đeo",
+    "móc khóa",
+    "túi đựng",
+    "cáp sạc",
+    "dây cáp",
+    "phụ kiện điện thoại",
+)
+
 
 class TikiBlocked(RuntimeError):
     """Tiki answered 403/429: the crawl must stop rather than retry around the refusal."""
@@ -553,6 +566,8 @@ class TikiCrawler(BaseEcommerceCrawler):
         allow_public_fallback: bool = False,
         use_polite_scraper: bool = True,
         delay_seconds: float = 2.0,
+        min_price: Optional[float] = None,
+        exclude_accessories: Optional[bool] = None,
         **kwargs,
     ):
         if allow_public_fallback:
@@ -563,7 +578,25 @@ class TikiCrawler(BaseEcommerceCrawler):
         self.reviews_endpoint = reviews_endpoint or settings.crawler.tiki_reviews_endpoint
         self.allow_public_fallback = allow_public_fallback
         self.use_polite_scraper = use_polite_scraper
+        self.min_price = settings.crawler.tiki_min_price_vnd if min_price is None else float(min_price)
+        self.exclude_accessories = (
+            settings.crawler.tiki_exclude_accessories if exclude_accessories is None else bool(exclude_accessories)
+        )
         self.polite_crawler = PoliteTikiCrawler(delay_seconds=delay_seconds, evidence=self.evidence)
+
+    def _should_keep_product(self, std_product: Dict[str, Any], query: str = "") -> bool:
+        if self.min_price and self.min_price > 0:
+            price = std_product.get("price")
+            currency = std_product.get("currency")
+            if price is not None and currency in (None, "VND") and float(price) < self.min_price:
+                return False
+        if self.exclude_accessories:
+            q_low = (query or "").lower()
+            if not any(kw in q_low for kw in ACCESSORY_KEYWORDS):
+                haystack = f"{std_product.get('product_name') or ''} {std_product.get('category') or ''}".lower()
+                if any(kw in haystack for kw in ACCESSORY_KEYWORDS):
+                    return False
+        return True
 
     def search_products(self, query: str, limit: int = 20, page: int = 1,
                         observe_offers: bool = True) -> List[Dict[str, Any]]:
@@ -835,6 +868,8 @@ class TikiCrawler(BaseEcommerceCrawler):
                 self.standardize_product(p),
                 remove_user_id=self.remove_user_id,
             )
+            if not self._should_keep_product(std_p, query=query):
+                continue
             standard_products.append(std_p)
             std_price = self.standardize_price(std_p, index=idx)
             all_prices.append(std_price)

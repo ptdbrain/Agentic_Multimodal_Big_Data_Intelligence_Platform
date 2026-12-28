@@ -89,3 +89,30 @@ def price_comparison(frame):
     valid &= result["avg_rating"].between(1, 5) & result["review_count"].gt(0)
     valid &= result["review_count"].lt(float("inf"))
     return result.loc[valid].copy()
+
+
+def group_repeated_reviews(reviews):
+    """One row per distinct wording, most repeated first; `repeat_count` keeps how many reviews share it."""
+    blank = pd.Series("", index=reviews.index)
+    title, text = (reviews.get(name, blank).fillna("").astype(str) for name in ("review_title", "review_text"))
+    wording = (title + "\n" + text).str.strip()
+    return (
+        reviews.assign(
+            _wording=wording.where(wording.ne(""), reviews["review_id"].astype(str)),
+            avg_rating=pd.to_numeric(reviews.get("rating"), errors="coerce"),
+            review_date=pd.to_datetime(reviews.get("review_date"), utc=True, errors="coerce", format="mixed"),
+            repeat_count=1,
+        )
+        .groupby("_wording", sort=False)
+        .agg(
+            {
+                "review_id": "first",
+                "repeat_count": "sum",
+                "avg_rating": "mean",
+                **{name: "first" for name in ("review_title", "review_text") if name in reviews},
+                "review_date": "max",
+            }
+        )
+        .sort_values("repeat_count", ascending=False, kind="stable")
+        .reset_index(drop=True)
+    )

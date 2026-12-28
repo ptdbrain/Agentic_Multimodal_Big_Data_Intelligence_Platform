@@ -8,12 +8,21 @@ from serving.lake import DatasetLake
 from serving.lineage import trace_record, trace_aggregate, MART_GRAINS
 from serving.store import ServingStore
 
-ui.setup_page("Truy vết dữ liệu", "Đối soát bản ghi và số liệu tổng hợp bằng snapshot cùng checksum đã lưu.", "lineage")
-mode = st.radio("Kiểu truy vết", ["Bản ghi", "Số liệu tổng hợp"], horizontal=True)
+ENTITY_LABELS = {"products": "Sản phẩm", "reviews": "Đánh giá", "prices": "Giá", "articles": "Bài viết"}
+MART_LABELS = {
+    "product_daily_stats": "Theo sản phẩm",
+    "brand_daily_stats": "Theo thương hiệu",
+    "category_daily_stats": "Theo ngành hàng",
+    "price_daily_stats": "Theo giá",
+    "article_daily_stats": "Theo bài viết",
+}
+ui.setup_page("Truy vết dữ liệu", "Kiểm tra một con số hay bản ghi được lấy từ đâu và có bị thay đổi không.", "lineage")
+choose = ui.card("choose")
+mode = choose.radio("Kiểu truy vết", ["Bản ghi", "Số liệu tổng hợp"], horizontal=True)
 if mode == "Bản ghi":
-    entity = st.selectbox("Loại bản ghi", ["products", "reviews", "prices", "articles"])
+    entity = choose.selectbox("Loại bản ghi", list(ENTITY_LABELS), format_func=ENTITY_LABELS.get)
 else:
-    mart = st.selectbox("Bảng tổng hợp", list(MART_GRAINS))
+    mart = choose.selectbox("Bảng tổng hợp", list(MART_GRAINS), format_func=lambda m: MART_LABELS.get(m, m))
     entity = "articles" if mart == "article_daily_stats" else "prices" if mart == "price_daily_stats" else "reviews"
 with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources:
     db = sources._db(entity) if hasattr(sources, "_db") else sources
@@ -27,28 +36,27 @@ with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources
             "Chưa có receipt truy vết", "Bản ghi cũ giữ trạng thái chưa xác định; cần lần xuất dữ liệu mới có receipt."
         )
         st.stop()
-    generation = st.selectbox("Phiên xuất dữ liệu", receipts["generation"].tolist())
+    form = ui.card("form")
+    generation = form.selectbox("Phiên xuất dữ liệu", receipts["generation"].tolist())
     if mode == "Bản ghi":
-        record_id = st.text_input(
+        record_id = form.text_input(
             "Mã bản ghi chính xác",
             max_chars=500,
             help="product_id, review_id, price_id hoặc article_id tương ứng với loại đã chọn.",
         )
-        page = st.number_input("Trang đối tượng Bronze", min_value=1, value=1, step=1)
-        st.caption(
-            "Mỗi trang kiểm tra tối đa 100 đối tượng. Chỉ xác nhận bản ghi Silver khi có snapshot và liên kết sự kiện hoặc phiên bản nội dung phù hợp; dữ liệu cũ thiếu bằng chứng giữ trạng thái chưa xác định."
-        )
+        page = form.number_input("Trang đối tượng Bronze", min_value=1, value=1, step=1)
+        form.caption("Mỗi trang kiểm tra tối đa 100 tệp gốc. Dữ liệu cũ thiếu bằng chứng sẽ được ghi là chưa xác định.")
         ready = bool(record_id.strip())
     else:
-        a, b = st.columns(2)
+        a, b = form.columns(2)
         day = a.date_input("Ngày tổng hợp").isoformat()
         dimension = MART_GRAINS[mart][1]
         value = b.text_input(dimension, max_chars=500)
-        page = st.number_input("Trang bản ghi đóng góp", min_value=1, value=1, step=1)
+        page = form.number_input("Trang bản ghi đóng góp", min_value=1, value=1, step=1)
         ready = bool(value.strip())
-        with st.expander("Gợi ý grain từ SQL hiện hành"):
+        with form.expander("Gợi ý grain từ SQL hiện hành"):
             ui.table(db.read_table(mart, order_by="date", limit=30), list(MART_GRAINS[mart]))
-    if st.button("Kiểm tra bằng chứng", disabled=not ready):
+    if form.button("Kiểm tra bằng chứng", disabled=not ready):
         try:
             store, lake = ServingStore(db._conn, binding.id, binding.source_group), DatasetLake(binding)
             if mode == "Bản ghi":
@@ -109,4 +117,3 @@ with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources
                 st.caption("Có thể dùng mã thành viên ở trên trong chế độ Bản ghi để truy tiếp từ Silver tới Bronze.")
             if not frame.empty:
                 ui.download(frame, "bang-chung-truy-vet.csv")
-ui.footer()

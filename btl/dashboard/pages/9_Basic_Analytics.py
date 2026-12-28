@@ -7,7 +7,7 @@ from analytics.basic import build_basic_report, source_groups
 from dashboard import ui
 from dashboard.experience import options
 
-ui.setup_page("Phân tích cơ bản", "Thống kê, so sánh và đọc lịch sử giá từ dữ liệu đã thu thập.", "basic")
+ui.setup_page("Phân tích cơ bản", "So sánh thương hiệu, ngành hàng, nhà bán và xem lịch sử giá.", "basic")
 with ui.warehouse() as db:
     products = db.read_table("products")
     reviews = db.read_table("reviews")
@@ -15,22 +15,15 @@ with ui.warehouse() as db:
 if products.empty:
     ui.empty_state(
         "Chưa có dữ liệu để phân tích",
-        "Cần danh mục sản phẩm trong phạm vi đang chọn. Trang này chỉ đọc dữ liệu đã lưu.",
+        "Mở Nguồn dữ liệu ở thanh bên trái rồi chọn một loại dữ liệu khác.",
     )
-    ui.footer()
     st.stop()
-with st.container(border=True):
+with ui.card("1"):
     groups = source_groups(products, reviews, prices)
-    source = st.selectbox(
-        "Nhóm nguồn",
-        groups,
-        key="basic_source",
-        format_func=lambda x: {
-            "marketplace": "Thương mại điện tử",
-            "simulation": "Giả lập có nhãn",
-            "web_content": "Nội dung web",
-            "unverified": "Chưa kiểm chứng",
-        }.get(x, x),
+    source = (
+        st.selectbox("Nhóm nguồn", groups, key="basic_source", format_func=lambda x: ui.SOURCE_GROUPS.get(x, x))
+        if len(groups) > 1
+        else groups[0]
     )
     scope = products.loc[
         products.get("source_group", pd.Series(index=products.index, dtype=object))
@@ -39,9 +32,9 @@ with st.container(border=True):
         .eq(source)
     ]
     left, right, third = st.columns(3)
-    brands = left.multiselect("Thương hiệu", options(scope, "brand"), key="basic_brands")
-    categories = right.multiselect("Danh mục", options(scope, "category"), key="basic_categories")
-    sellers = third.multiselect("Nhà bán", options(scope, "seller"), key="basic_sellers")
+    brands = left.multiselect("Thương hiệu", options(scope, "brand"), placeholder="Tất cả", key="basic_brands")
+    categories = right.multiselect("Danh mục", options(scope, "category"), placeholder="Tất cả", key="basic_categories")
+    sellers = third.multiselect("Nhà bán", options(scope, "seller"), placeholder="Tất cả", key="basic_sellers")
     dates = []
     for frame, column in ((reviews, "review_date"), (prices, "date")):
         if column in frame:
@@ -62,9 +55,6 @@ with st.container(border=True):
             st.info("Chọn đủ ngày bắt đầu và kết thúc.")
             st.stop()
         start, end = selected
-    st.caption(
-        "Bộ lọc ngày áp dụng cho đánh giá và lịch sử giá. Sản phẩm, thương hiệu và giá danh mục là trạng thái hiện đang được lưu; đây không phải tồn kho hay doanh số lịch sử."
-    )
 try:
     report = build_basic_report(
         products,
@@ -81,41 +71,23 @@ except ValueError as error:
     st.error(str(error))
     st.stop()
 summary = report.summary
-for column, (title, value, note) in zip(
-    st.columns(4),
+ui.metrics(
     [
-        ("Sản phẩm", ui.number(summary["products"]), "Danh mục hiện tại sau bộ lọc"),
-        ("Đánh giá đã thu", ui.number(summary["reviews"]), "Bản ghi khớp danh mục và bộ lọc"),
-        ("Điểm trung bình", ui.number(summary["avg_rating"], 2), f"{summary['valid_ratings']:,} mẫu điểm hợp lệ"),
+        ("Sản phẩm", ui.number(summary["products"]), "Khớp bộ lọc"),
+        ("Đánh giá đã thu", ui.number(summary["reviews"]), "Khớp bộ lọc"),
+        ("Điểm trung bình", ui.number(summary["avg_rating"], 2), f"{ui.number(summary['valid_ratings'])} mẫu điểm hợp lệ"),
         (
-            "Tỷ lệ điểm 4–5",
-            f"{summary['positive_ratio']:.1%}" if summary["positive_ratio"] is not None else "Chưa có dữ liệu",
-            "Phân nhóm theo sao, không suy luận cảm xúc văn bản",
+            "Đánh giá 4–5 sao",
+            f"{ui.number(summary['positive_ratio'] * 100, 1)}%" if summary["positive_ratio"] is not None else "Chưa có dữ liệu",
+            "Trên tổng số đánh giá có điểm",
         ),
-    ],
-):
-    with column:
-        ui.metric(title, value, note)
-st.write("")
-if summary["products"]:
-    with st.container(border=True):
-        st.subheader("Độ bao phủ của mẫu")
-        rated = report.coverage["rated_products"]
-        total = summary["products"]
-        st.write(f"**{rated}/{total} sản phẩm** có đánh giá hợp lệ trong bộ lọc hiện tại.")
-        seller_known = report.coverage["catalog_seller_known"]
-        st.write(f"**{seller_known}/{total} sản phẩm** có thông tin nhà bán trong danh mục hiện tại.")
-        if rated > 3:
-            top = report.coverage["top_three_ratings"]
-            samples = summary["valid_ratings"]
-            st.write(f"Ba sản phẩm có nhiều điểm nhất đóng góp **{top}/{samples} lượt chấm điểm "
-                     f"({top / samples:.1%})** vào điểm trung bình.")
-        comparable = report.coverage["price_comparable_products"]
-        st.write(f"**{comparable}/{total} sản phẩm** có ít nhất hai ngày quan sát giá trong cùng tiền tệ để so sánh.")
-comparison_tab, reviews_tab, price_tab = st.tabs(["So sánh & thống kê", "Đánh giá & xu hướng", "Lịch sử giá"])
+    ]
+)
+comparison_tab, price_tab = st.tabs(["So sánh", "Lịch sử giá"])
 with comparison_tab:
-    with st.container(border=True):
-        dimension = st.selectbox(
+    with ui.card("3"):
+        by, measure = st.columns(2)
+        dimension = by.selectbox(
             "So sánh theo",
             ["brand", "category", "seller"],
             format_func=lambda v: {"brand": "Thương hiệu", "category": "Danh mục", "seller": "Nhà bán"}[v],
@@ -127,7 +99,7 @@ with comparison_tab:
         if comparison.empty:
             ui.empty_state("Không có sản phẩm phù hợp", "Thay đổi bộ lọc để xem thống kê.")
         else:
-            metric = st.selectbox(
+            metric = measure.selectbox(
                 "Chỉ số",
                 ["product_count", "rating_sample_size", "avg_rating"],
                 format_func=lambda v: {
@@ -142,29 +114,23 @@ with comparison_tab:
                     comparison,
                     x=dimension,
                     y=metric,
-                    labels={dimension: "Nhóm", metric: "Giá trị"},
+                    labels={dimension: "", metric: ui.TABLE_LABELS[metric]},
                     color_discrete_sequence=ui.COLORS,
                 )
             )
-            st.caption(
-                "Điểm của nhóm được tính theo toàn bộ mẫu đánh giá hợp lệ, không lấy trung bình đều giữa các sản phẩm. Số đánh giá không phải số đơn bán."
-            )
             ui.table(comparison)
             ui.download(comparison, "so-sanh-co-ban.csv")
-    with st.container(border=True):
-        st.subheader("Giá danh mục theo tiền tệ")
+    with ui.card("4"):
+        st.subheader("Mức giá")
         if report.catalog_prices.empty:
-            ui.empty_state("Chưa có giá và đơn vị hợp lệ", "Không suy đoán hoặc tự quy đổi tiền tệ.")
+            ui.empty_state("Chưa có giá và đơn vị hợp lệ", "Cần sản phẩm có giá và đơn vị tiền tệ.")
         else:
             ui.table(report.catalog_prices)
             ui.download(report.catalog_prices, "thong-ke-gia-danh-muc.csv")
-    with st.container(border=True):
-        st.subheader("Sản phẩm có điểm cao trong mẫu")
-        minimum = st.number_input("Số đánh giá hợp lệ tối thiểu", min_value=1, value=3, step=1, key="basic_minimum")
+    with ui.card("5"):
+        st.subheader("Sản phẩm được chấm điểm cao")
+        minimum = st.number_input("Có ít nhất bao nhiêu đánh giá", min_value=1, value=3, step=1, key="basic_minimum")
         ranked = report.rankings(int(minimum))
-        st.caption(
-            "Xếp theo điểm trung bình rồi số mẫu; chỉ phản ánh dữ liệu đã thu, không khẳng định sản phẩm tốt nhất thị trường."
-        )
         if ranked.empty:
             ui.empty_state("Chưa đủ mẫu để xếp hạng", "Giảm số mẫu tối thiểu hoặc chờ thêm đánh giá.")
         else:
@@ -176,73 +142,36 @@ with comparison_tab:
                     "rating_sample_size",
                 ]
             ]
-            ui.table(ranked)
-            ui.download(ranked, "xep-hang-trong-mau.csv")
-with reviews_tab:
-    with st.container(border=True):
-        st.subheader("Phân bố điểm đánh giá")
-        if not summary["valid_ratings"]:
-            ui.empty_state("Chưa có điểm hợp lệ", "Điểm thiếu hoặc ngoài khoảng 1–5 không tham gia thống kê.")
-        else:
-            ui.chart(
-                px.bar(
-                    report.star_distribution,
-                    x="rating",
-                    y="review_count",
-                    labels={"rating": "Số sao", "review_count": "Số đánh giá"},
-                    color_discrete_sequence=ui.COLORS,
-                )
-            )
-            fractional = report.star_distribution.attrs.get("fractional_ratings", 0)
-            if fractional:
-                st.caption(
-                    f"{fractional:,} điểm lẻ tham gia trung bình nhưng không được làm tròn vào các cột sao nguyên."
-                )
-            ui.download(report.star_distribution, "phan-bo-diem.csv")
-    with st.container(border=True):
-        st.subheader("Đánh giá theo ngày")
-        daily = report.review_daily
-        if daily.empty:
-            ui.empty_state("Chưa đủ dữ liệu theo ngày", "Cần điểm và thời gian đánh giá hợp lệ.")
-        else:
-            plot = daily.copy()
-            plot.loc[plot["trend_status"].eq("insufficient_data"), "rolling_avg_rating"] = float("nan")
-            ui.chart(
-                px.line(
-                    plot,
-                    x="date",
-                    y=["avg_rating", "rolling_avg_rating"],
-                    labels={"date": "Ngày (UTC)", "value": "Điểm", "variable": "Chuỗi"},
-                    color_discrete_sequence=ui.COLORS,
-                )
-            )
-            st.caption(
-                "Trung bình trượt 7 ngày theo số mẫu. Ngày chưa quan sát không được điền 0; đường trung bình ẩn khi chưa đủ mẫu/ngày."
-            )
             ui.table(
-                daily[
-                    [
-                        "date",
-                        "review_count",
-                        "avg_rating",
-                        "rolling_avg_rating",
-                        "observed_days",
-                        "missing_days",
-                        "trend_status",
-                    ]
-                ]
+                ranked,
+                ["product_name", "brand", "category", "price", "currency", "avg_rating", "rating_sample_size"],
+                detail=["product_id"],
             )
-            ui.download(daily, "xu-huong-danh-gia-co-ban.csv")
+            ui.download(ranked, "xep-hang-trong-mau.csv")
 with price_tab:
     if not report.price_changes.empty:
-        with st.container(border=True):
+        with ui.card("8"):
             st.subheader("Bao nhiêu sản phẩm tăng hoặc giảm giá?")
-            st.caption("Đếm sản phẩm theo tiền tệ, so giá trung bình ngày đầu với ngày cuối có quan sát trong bộ lọc.")
+            st.caption("So giá của ngày đầu với ngày cuối.")
             movements = report.price_movements()
-            ui.table(movements)
+            for _, row in movements.iterrows():
+                total = max(row["price_up"] + row["price_down"] + row["same_endpoints"] + row["one_day_only"], 1)
+                st.markdown(
+                    "".join(
+                        ui.bar_row_html(icon, f"{label} ({row['currency']})", ui.number(row[column]), row[column] / total)
+                        for column, label, icon in (
+                            ("price_up", "Tăng giá", "trending_up"),
+                            ("price_down", "Giảm giá", "trending_down"),
+                            ("same_endpoints", "Giá đầu và cuối bằng nhau", "trending_flat"),
+                            ("one_day_only", "Chỉ có giá của một ngày", "event"),
+                        )
+                        if row[column]
+                    ),
+                    unsafe_allow_html=True,
+                )
             ui.download(movements, "so-san-pham-bien-dong-gia.csv")
-    with st.container(border=True):
-        st.subheader("Biến động giá trung bình ngày")
+    with ui.card("9"):
+        st.subheader("Lịch sử giá của một sản phẩm")
         if report.price_daily.empty:
             ui.empty_state("Chưa có lịch sử giá hợp lệ", "Giá danh mục hiện tại không được dùng để tạo lịch sử.")
         else:
@@ -266,9 +195,10 @@ with price_tab:
                     y="avg_price",
                     facet_row="currency",
                     markers=True,
-                    labels={"date": "Ngày quan sát (UTC)", "avg_price": "Giá trung bình ngày"},
+                    labels={"date": "Ngày", "avg_price": "Giá", "currency": "Tiền tệ"},
                     color_discrete_sequence=ui.COLORS,
-                ).update_yaxes(matches=None)
+                ).update_yaxes(matches=None),
+                date_format=ui.time_buckets(history["date"])[1],
             )
             ui.table(
                 history[
@@ -282,26 +212,38 @@ with price_tab:
             )
             selected_changes = changes.loc[changes["product_id"].astype(str).eq(product)]
             ui.table(selected_changes)
-            st.caption(
-                "Biến động (%) = (giá trung bình ngày cuối / ngày đầu − 1) × 100, trong các ngày thực sự quan sát của khoảng chọn. Một ngày giữ trạng thái chưa đủ dữ liệu; không nội suy ngày thiếu hoặc trộn tiền tệ."
-            )
             ui.download(selected_changes, "bien-dong-gia-co-ban.csv")
             ui.download(history, "lich-su-gia-san-pham.csv")
-with st.expander("Phương pháp và độ bao phủ"):
+with st.expander("Cách tính và dữ liệu còn thiếu"):
+    st.write(
+        "Biến động giá là chênh lệch phần trăm giữa giá ngày cuối và ngày đầu có dữ liệu, tính riêng từng loại tiền. Ngày thiếu dữ liệu được để trống."
+    )
     st.write(
         "Các chỉ số là thống kê mô tả trên kho đang kết nối và nhóm nguồn đã chọn. Kết quả mô tả mẫu đã thu thập, không đại diện doanh số hoặc toàn bộ thị trường."
     )
     st.write(
         "Tỷ lệ điểm thấp (1–2 sao): "
-        + (f"{summary['negative_ratio']:.1%}" if summary["negative_ratio"] is not None else "Chưa có dữ liệu")
+        + (f"{ui.number(summary['negative_ratio'] * 100, 1)}%" if summary["negative_ratio"] is not None else "Chưa có dữ liệu")
     )
     st.write(
-        f"{report.coverage['invalid_ratings']:,} điểm thiếu/không hợp lệ trong kết quả; {report.coverage['undated_reviews']:,} đánh giá thiếu ngày trước khi áp dụng bộ lọc thời gian."
+        f"{ui.number(report.coverage['invalid_ratings'])} điểm thiếu/không hợp lệ trong kết quả; {ui.number(report.coverage['undated_reviews'])} đánh giá thiếu ngày trước khi áp dụng bộ lọc thời gian."
     )
     st.write(
-        f"{report.coverage['undated_prices']:,} dòng lịch sử giá thiếu ngày trước bộ lọc; các dòng này không tham gia biểu đồ hoặc biến động giá."
+        f"{ui.number(report.coverage['undated_prices'])} dòng lịch sử giá thiếu ngày trước bộ lọc; các dòng này không tham gia biểu đồ hoặc biến động giá."
     )
     st.write(
-        f"{report.coverage['unmatched_reviews']:,} đánh giá không khớp danh mục nguồn; {report.coverage['excluded_price_rows']:,} dòng giá không dùng được trong khoảng chọn; {report.coverage['catalog_price_excluded']:,} giá danh mục thiếu giá/đơn vị hợp lệ."
+        f"{ui.number(report.coverage['unmatched_reviews'])} đánh giá không khớp danh mục nguồn; {ui.number(report.coverage['excluded_price_rows'])} dòng giá không dùng được trong khoảng chọn; {ui.number(report.coverage['catalog_price_excluded'])} giá danh mục thiếu giá/đơn vị hợp lệ."
     )
-ui.footer()
+    if summary["products"]:
+        rated = report.coverage["rated_products"]
+        total = summary["products"]
+        st.write(f"**{rated}/{total} sản phẩm** có đánh giá hợp lệ trong bộ lọc hiện tại.")
+        seller_known = report.coverage["catalog_seller_known"]
+        st.write(f"**{seller_known}/{total} sản phẩm** có thông tin nhà bán trong danh mục hiện tại.")
+        if rated > 3:
+            top = report.coverage["top_three_ratings"]
+            samples = summary["valid_ratings"]
+            st.write(f"Ba sản phẩm có nhiều điểm nhất đóng góp **{top}/{samples} lượt chấm điểm "
+                     f"({top / samples:.1%})** vào điểm trung bình.")
+        comparable = report.coverage["price_comparable_products"]
+        st.write(f"**{comparable}/{total} sản phẩm** có ít nhất hai ngày quan sát giá trong cùng tiền tệ để so sánh.")

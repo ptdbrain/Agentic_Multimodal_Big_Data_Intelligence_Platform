@@ -259,8 +259,8 @@ class DashboardDB:
     def get_price_daily_stats(self) -> pd.DataFrame:
         return self.read_table("price_daily_stats", order_by="date")
 
-    def get_anomaly_events(self) -> pd.DataFrame:
-        return self.read_table("anomaly_events", order_by="timestamp", limit=100)
+    def get_anomaly_events(self, limit: int = 2000) -> pd.DataFrame:
+        return self.read_table("anomaly_events", order_by="timestamp", limit=limit)
 
     def get_data_quality_metrics(self) -> pd.DataFrame:
         if not self._columns("data_quality_metrics"):
