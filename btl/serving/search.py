@@ -86,7 +86,7 @@ class SearchWorker:
                     return 0
                 current = generation[0]
                 jobs = store.execute(
-                    "SELECT generation,entity_kind,state FROM search_jobs WHERE dataset_id=? AND state!='complete' ORDER BY created_at,entity_kind",
+                    "SELECT generation,entity_kind,state FROM search_jobs WHERE dataset_id=? AND state NOT IN ('complete','superseded') ORDER BY created_at,entity_kind",
                     (self.binding.id,),
                 ).fetchall()
                 connection.commit()
@@ -118,6 +118,8 @@ class SearchWorker:
         read = connect_dataset(self.binding)
         index = "sentinel-" + self.binding.id + "-" + entity + "-" + uuid.uuid4().hex
         alias = "sentinel-" + self.binding.id + "-" + entity + "-read"
+        index_created = False
+        published = False
         try:
             if self.binding.sqlite_path is None:
                 read.set_session(readonly=True, isolation_level="REPEATABLE READ")
@@ -174,6 +176,7 @@ class SearchWorker:
             )
             if not created.get("acknowledged"):
                 raise RuntimeError("Search generation creation not acknowledged")
+            index_created = True
             cursor = (
                 read.cursor(name="search_snapshot_" + uuid.uuid4().hex)
                 if self.binding.sqlite_path is None
@@ -243,12 +246,24 @@ class SearchWorker:
                 actions.append({"add": {"index": index, "alias": alias}})
                 if not self.request("POST", "/_aliases", json={"actions": actions}).get("acknowledged"):
                     raise RuntimeError("Search alias publication not acknowledged")
+                published = True
+                for retired in existing:
+                    if retired != index:
+                        try:
+                            self.request("DELETE", "/" + retired)
+                        except Exception:
+                            pass
                 store.execute(
                     "UPDATE search_jobs SET state='complete',document_count=?,content_sha256=?,completed_at=? WHERE dataset_id=? AND generation=? AND entity_kind=?",
                     (count, content.hexdigest(), now(), self.binding.id, generation, entity),
                 )
             return True
         finally:
+            if index_created and not published:
+                try:
+                    self.request("DELETE", "/" + index)
+                except Exception:
+                    pass
             read.close()
 
 

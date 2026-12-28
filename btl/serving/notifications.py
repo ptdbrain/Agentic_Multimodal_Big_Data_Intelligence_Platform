@@ -13,6 +13,9 @@ from serving.registry import DatasetRef
 from serving.store import ServingStore, connect_dataset, now
 
 
+MAX_NOTIFICATION_ATTEMPTS = 5
+
+
 def deliver_notifications(binding: DatasetRef, *, url: str | None = None, session: requests.Session | None = None) -> int:
     destination = url or os.environ.get("ALERT_WEBHOOK_URL", "http://127.0.0.1:18093/alerts")
     parsed = urlsplit(destination)
@@ -31,10 +34,11 @@ def deliver_notifications(binding: DatasetRef, *, url: str | None = None, sessio
             store.initialize()
         with acquire_stream_owner(connection, replace(binding, id=binding.id + "-notifications")):
             rows = store.execute(
-                "SELECT notification_id,payload_json FROM alert_notifications WHERE dataset_id=? AND delivered_at IS NULL "
+                "SELECT notification_id,payload_json FROM alert_notifications "
+                "WHERE dataset_id=? AND delivered_at IS NULL AND COALESCE(attempts, 0) < ? "
                 "ORDER BY MIN(created_at) OVER (PARTITION BY event_id),event_id,revision,"
                 "CASE state WHEN 'resolved' THEN 0 ELSE 1 END,notification_id LIMIT 100",
-                (binding.id,),
+                (binding.id, MAX_NOTIFICATION_ATTEMPTS),
             ).fetchmany(100)
             connection.commit()
             for key, payload in rows:

@@ -210,3 +210,53 @@ def test_duplicate_receipt_is_synced_before_acknowledgement(tmp_path, monkeypatc
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_poison_notification_is_quarantined_after_max_attempts_without_blocking_other_events(tmp_path):
+    from serving.registry import DatasetRegistry
+    from serving.store import connect_dataset, ServingStore
+    from serving.notifications import deliver_notifications, MAX_NOTIFICATION_ATTEMPTS
+    from tests.test_serving_registry import registry_file
+
+    binding = DatasetRegistry.load(registry_file(tmp_path)).datasets["tiki"]
+    conn = connect_dataset(binding)
+    store = ServingStore(conn, binding.id, binding.source_group)
+    poison_event = {
+        "event_id": "1" * 64,
+        "product_id": "p1",
+        "window_start": "2026-11-13T00:00:00Z",
+        "window_end": "2026-11-13T00:01:00Z",
+        "rule": "traffic",
+        "event_type": "REVIEW_BURST",
+        "state": "firing",
+        "score": 5,
+        "evidence": {"quality_status": "valid"},
+    }
+    good_event = {**poison_event, "event_id": "2" * 64, "product_id": "p2"}
+    with conn:
+        store.initialize()
+        store.stage_evaluations("g", [poison_event, good_event])
+
+    class SelectiveSession:
+        def post(self, url, json=None, headers=None, timeout=10):
+            resp = requests.Response()
+            # Poison first event permanently fails with HTTP 400; good event succeeds with 200
+            if json and json.get("event_id") == "1" * 64 or "p1" in str(json):
+                resp.status_code = 400
+            else:
+                resp.status_code = 200
+            return resp
+
+    sess = SelectiveSession()
+    for _ in range(MAX_NOTIFICATION_ATTEMPTS):
+        with pytest.raises(requests.HTTPError):
+            deliver_notifications(binding, url="http://127.0.0.1:18093/alerts", session=sess)
+
+    # Once poison notification reaches MAX_NOTIFICATION_ATTEMPTS, next cycle skips it and delivers good_event!
+    delivered = deliver_notifications(binding, url="http://127.0.0.1:18093/alerts", session=sess)
+    assert delivered == 1
+    good_delivered = conn.execute(
+        "SELECT delivered_at FROM alert_notifications WHERE event_id=?", ("2" * 64,)
+    ).fetchone()[0]
+    assert good_delivered is not None
+    conn.close()

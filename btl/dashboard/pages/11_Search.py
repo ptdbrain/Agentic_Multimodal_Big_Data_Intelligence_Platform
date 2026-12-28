@@ -44,14 +44,16 @@ st.caption(f"Nguồn: {binding.label} · Generation: {job['generation']} · Hoà
 query = st.text_input("Từ khóa", key="search_text", placeholder="Nhập từ khóa trong tên hoặc nội dung…", max_chars=500)
 a, b = st.columns(2)
 brand = a.text_input("Thương hiệu chính xác (tùy chọn)", key="search_brand") if entity == "products" else ""
-minimum = (
-    b.number_input("Điểm tối thiểu", min_value=1.0, max_value=5.0, value=1.0, step=0.5, key="search_minimum")
+minimum_raw = (
+    b.number_input("Điểm tối thiểu (0 = tất cả)", min_value=0.0, max_value=5.0, value=0.0, step=0.5, key="search_minimum")
     if entity == "reviews"
     else None
 )
+minimum = float(minimum_raw) if (minimum_raw is not None and float(minimum_raw) >= 1.0) else None
 filters = {"brand": brand} if brand.strip() else {}
+target_index = f"sentinel-{binding.id}-{entity}-read"
 fingerprint = hashlib.sha256(
-    json.dumps([binding.id, entity, job["index_name"], query, filters, minimum], sort_keys=True).encode()
+    json.dumps([binding.id, entity, target_index, str(job["generation"]), query, filters, minimum], sort_keys=True).encode()
 ).hexdigest()
 if st.session_state.get("search_fingerprint") != fingerprint:
     st.session_state["search_fingerprint"] = fingerprint
@@ -63,7 +65,7 @@ try:
     result = search_snapshot(
         binding,
         entity,
-        str(job["index_name"]),
+        target_index,
         str(job["generation"]),
         query,
         filters=filters,

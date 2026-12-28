@@ -313,7 +313,10 @@ class WarehouseManager:
                         cursor.execute(f"PRAGMA table_info({table_name})")
                         table_cols = {r[1] for r in cursor.fetchall()}
                     else:
-                        cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name = %s", (table_name,))
+                        cursor.execute(
+                            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s",
+                            (table_name,),
+                        )
                         table_cols = {r[0] for r in cursor.fetchall()}
                 except Exception:
                     table_cols = set()
@@ -331,7 +334,10 @@ class WarehouseManager:
                                 col_defs.append(f'"{col}" {pg_type}')
                             if col_defs:
                                 cursor.execute(f'CREATE TABLE IF NOT EXISTS "{table_name}" ({", ".join(col_defs)})')
-                                cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name = %s", (table_name,))
+                                cursor.execute(
+                                    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s",
+                                    (table_name,),
+                                )
                                 table_cols = {r[0] for r in cursor.fetchall()}
                     except Exception as e:
                         logger.warning(f"Could not auto-create warehouse table {table_name}: {e}")

@@ -48,3 +48,26 @@ def test_price_stream_baseline_and_replay_are_bound_to_real_observation_days():
             assert evidence["currency"] == "VND" and evidence["seller"] == "a"
         assert store.execute("SELECT count(*) FROM alert_notifications").fetchone() == (2,)
         assert store.execute("SELECT count(*) FROM price_stream_observations").fetchone() == (6,)
+
+
+def test_price_stream_evaluates_across_utc_midnight_and_tolerates_minor_clock_skew():
+    from datetime import timedelta
+
+    checked_midnight = datetime(2026, 11, 27, 0, 0, 15, tzinfo=timezone.utc)
+    with sqlite3.connect(":memory:") as conn:
+        store = ServingStore(conn, "fixture", "simulation")
+        initialize_price_stream(store)
+        cfg = StatisticalConfig(price_min_points=3)
+        for idx, day in enumerate(("2026-11-23", "2026-11-24", "2026-11-25")):
+            assert (
+                stage_price_event(store, "source", 0, idx, envelope(f"h{idx}", day + "T12:00:00Z", 100), checked_midnight, cfg)
+                == "historical_observation"
+            )
+        # 23:59:50Z event polled 25 seconds later at 00:00:15Z next UTC day is fresh (<1h) and MUST be evaluated
+        late_evening_spike = envelope("midnight-spike", "2026-11-26T23:59:50Z", 300)
+        assert stage_price_event(store, "source", 0, 10, late_evening_spike, checked_midnight, cfg) == "evaluated"
+
+        # 500ms producer clock skew ahead of consumer must be tolerated rather than permanently dropped as future_timestamp
+        skewed_ts = (checked_midnight + timedelta(milliseconds=500)).isoformat()
+        skewed_event = envelope("ntp-skew", skewed_ts, 310)
+        assert stage_price_event(store, "source", 0, 11, skewed_event, checked_midnight, cfg) == "evaluated"

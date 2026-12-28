@@ -14,7 +14,7 @@ def render_home():
     with ui.warehouse() as db:
         kpis = db.get_kpi_summary()
         products = db.read_table("products")
-        reviews = db.read_table("reviews")
+        reviews_count = db.count_table("reviews") if hasattr(db, "count_table") else len(db.read_table("reviews"))
         articles = db.read_table("articles", limit=1000)
         daily = db.get_product_daily_stats()
         incidents = db.get_anomaly_events()
@@ -66,7 +66,7 @@ def render_home():
                     len(products),
                     "Sản phẩm từ " + (str(provider) + " nguồn đã ghi nhận" if provider else "nguồn đang chọn"),
                 ),
-                ("Đánh giá sản phẩm", len(reviews), "Văn bản và điểm số quan sát được"),
+                ("Đánh giá sản phẩm", reviews_count, "Văn bản và điểm số quan sát được"),
                 ("Nội dung web", len(articles), "Bài viết độc lập · Tối đa 1.000 bài gần nhất"),
             ]:
                 st.markdown(

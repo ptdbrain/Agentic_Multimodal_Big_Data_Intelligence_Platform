@@ -40,6 +40,12 @@ def acquire_stream_owner(connection: sqlite3.Connection | PgConnection, binding:
             fcntl.flock(handle, fcntl.LOCK_UN)
             handle.close()
         else:
-            cursor = connection.cursor()
-            cursor.execute("SELECT pg_advisory_unlock(hashtext(%s))", ("stream-owner:" + binding.id,))
-            connection.commit()
+            try:
+                cursor = connection.cursor()
+                cursor.execute("SELECT pg_advisory_unlock(hashtext(%s))", ("stream-owner:" + binding.id,))
+                connection.commit()
+            except Exception:
+                connection.rollback()
+                cursor = connection.cursor()
+                cursor.execute("SELECT pg_advisory_unlock(hashtext(%s))", ("stream-owner:" + binding.id,))
+                connection.commit()

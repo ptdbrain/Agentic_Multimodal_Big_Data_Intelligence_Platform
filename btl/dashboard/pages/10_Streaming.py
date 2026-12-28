@@ -15,22 +15,33 @@ st.caption(
 def render():
     with ui.warehouse() as db:
         deployments = db.read_table("stream_deployments")
-        windows = db.read_table("stream_windows")
+        windows = pd.DataFrame()
+        current = deployments.loc[deployments["state"].ne("retired")] if not deployments.empty else pd.DataFrame()
+        if len(current) == 1:
+            dep = current.iloc[0]
+            frontier = dep.get("last_batch")
+            if not pd.isna(frontier):
+                if hasattr(db, "get_stream_windows"):
+                    windows = db.get_stream_windows(str(dep["generation"]), int(frontier))
+                else:
+                    raw_windows = db.read_table("stream_windows")
+                    windows = (
+                        raw_windows.loc[
+                            raw_windows["generation"].eq(dep["generation"]) & raw_windows["batch_id"].le(frontier)
+                        ]
+                        if not raw_windows.empty
+                        else raw_windows
+                    )
     if deployments.empty:
         ui.empty_state(
             "Chưa có generation streaming được đăng ký",
             "Cấu hình dịch vụ streaming cho dataset này. Không dùng dữ liệu batch thay cho tiến độ luồng.",
         )
         return
-    current = deployments.loc[deployments["state"].ne("retired")]
     if len(current) != 1:
         st.error("Không xác định được duy nhất generation hiện hành; cần kiểm tra migration.")
         return
     deployment = current.iloc[0]
-    windows = windows.loc[windows["generation"].eq(deployment["generation"])] if not windows.empty else windows
-    if not windows.empty:
-        frontier = deployment.get("last_batch")
-        windows = windows.iloc[0:0] if pd.isna(frontier) else windows.loc[windows["batch_id"].le(frontier)]
     a, b, c = st.columns(3)
     with a:
         ui.metric("Generation", str(deployment["generation"]), str(deployment["state"]))
