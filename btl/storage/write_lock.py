@@ -31,7 +31,8 @@ def write_lock(path):
             if remote:
                 from database.warehouse import WarehouseManager
                 conn=WarehouseManager(mode='integration')._conn
-                conn.cursor().execute('SELECT pg_advisory_lock(hashtext(%s))',(key,))
+                conn.autocommit=True
+                conn.cursor().execute('SELECT pg_advisory_lock(hashtext(%s), hashtext(%s))',('sentinel-write-lock', key))
             else:
                 folder=Path(tempfile.gettempdir())/'sentinel-write-locks';folder.mkdir(exist_ok=True)
                 stream=open(folder/hashlib.sha256(key.encode()).hexdigest(),'a+b')

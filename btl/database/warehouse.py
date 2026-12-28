@@ -236,6 +236,14 @@ class WarehouseManager:
                         cur.execute(f"ALTER TABLE anomaly_events ADD COLUMN {name} {sql_type}")
             else:
                 existing = self._postgres_columns(cur, 'anomaly_events')
+                if 'score' in existing:
+                    cur.execute(
+                        "SELECT data_type FROM information_schema.columns "
+                        "WHERE table_schema=current_schema() AND table_name='anomaly_events' AND column_name='score'"
+                    )
+                    score_row = cur.fetchone()
+                    if score_row and score_row[0] != 'double precision':
+                        cur.execute("ALTER TABLE anomaly_events ALTER COLUMN score TYPE DOUBLE PRECISION")
                 for name, sql_type in additions.items():
                     if name not in existing:
                         cur.execute(f"ALTER TABLE anomaly_events ADD COLUMN IF NOT EXISTS {name} {sql_type}")

@@ -100,3 +100,34 @@ def test_rows_without_any_monetary_observation_do_not_invent_an_unknown_unit():
     no_amount=pd.DataFrame([{'avg_price':None,'min_price':None,'max_price':None,'currency':None}])
     known=pd.DataFrame([{'price':100,'currency':'VND'}])
     assert require_single_currency(no_amount,known)=='VND'
+
+
+def test_pandas_nan_and_nat_missing_values_never_fabricate_nan_currency_or_invalid_timestamp():
+    import numpy as np
+    from analytics.currency import require_single_currency
+
+    for missing in (float('nan'), np.nan, pd.NA, pd.NaT, 'nan', 'NaN', 'NaT', 'None', 'null'):
+        assert EntityNormalizer.normalize_currency(missing) is None
+
+    mixed_unknown = pd.DataFrame(
+        [
+            {'product_id': 'p1', 'brand': 'A', 'category': 'Phone', 'price': 100.0, 'currency': None},
+            {'product_id': 'p2', 'brand': 'A', 'category': 'Phone', 'price': 200.0, 'currency': np.nan},
+        ]
+    )
+    assert require_single_currency(mixed_unknown) is None
+
+    reviews = pd.DataFrame([{'review_id': 'r1', 'product_id': 'p1', 'rating': 5.0, 'review_date': '2026-11-01T00:00:00Z'}])
+    marts = GoldAggregator.build_gold_marts(mixed_unknown, reviews, save_to_storage=False)
+    for mart_df in marts.values():
+        if 'currency' in mart_df.columns and not mart_df.empty:
+            assert all(val is None or pd.isna(val) for val in mart_df['currency']), f"Fabricated currency in {mart_df['currency'].tolist()}"
+
+    for missing_ts in (np.nan, pd.NaT):
+        norm = EntityNormalizer.normalize_record(
+            {'review_id': 'r1', 'product_id': 'p1', 'rating': 5.0, 'review_text': 'ok', 'review_date': missing_ts},
+            'reviews',
+        )
+        assert norm['review_date'] is None
+        assert norm['normalization_status'] == 'valid'
+        assert 'INVALID_REVIEW_DATE' not in norm['normalization_errors']
