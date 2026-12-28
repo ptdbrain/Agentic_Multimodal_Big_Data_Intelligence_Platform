@@ -7,10 +7,11 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import sys
 import tempfile
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import psycopg2
 import yaml
@@ -22,6 +23,36 @@ from scripts.run_scheduled_backup import environment, validate_scope
 
 WRITERS = ("airflow", "streaming", "alert-worker", "search-worker", "receiver", "operations")
 APP_STATE = PurePosixPath("/var/lib/sentinel")
+
+
+def parse_airflow_conn(conn_url: str) -> tuple[str, str | None]:
+    parsed = urlsplit(conn_url)
+    metadata_db = unquote(parsed.path.lstrip("/"))
+    if not metadata_db:
+        raise ValueError("Airflow SQLAlchemy connection URL is missing database name")
+    schema = None
+    for opt in parse_qs(parsed.query).get("options", []):
+        decoded = unquote(opt)
+        match = re.search(r"search_path\s*=\s*([A-Za-z_][A-Za-z0-9_]{0,62})", decoded)
+        if match:
+            schema = match.group(1)
+            break
+    return metadata_db, schema
+
+
+def build_postgres_components(
+    warehouse_db: str, metadata_db: str, metadata_schema: str | None, pg_bin: str | Path
+) -> list[dict]:
+    wh_comp = {"name": "warehouse", "kind": "postgres", "role": "warehouse", "env_prefix": "POSTGRES_", "binaries_dir": str(pg_bin)}
+    af_comp = {"name": "airflow", "kind": "postgres", "role": "orchestration", "env_prefix": "BKAIRFLOW_", "binaries_dir": str(pg_bin)}
+    if warehouse_db == metadata_db:
+        if not metadata_schema or metadata_schema == "public":
+            raise ValueError("Shared warehouse/Airflow PostgreSQL database requires an isolated Airflow schema")
+        wh_comp["exclude_schema"] = metadata_schema
+        af_comp["schema"] = metadata_schema
+    elif metadata_schema:
+        af_comp["schema"] = metadata_schema
+    return [wh_comp, af_comp]
 
 
 def capture_tree(root: str) -> PurePosixPath:
@@ -94,7 +125,7 @@ def docker_backup(args: argparse.Namespace) -> Path | None:
     validate_targets(baseline, config["jobs"], environments)
 
     pg_host = ip("postgres")
-    metadata_db = unquote(urlsplit(cfg["AIRFLOW_SQL_ALCHEMY_CONN"]).path.lstrip("/"))
+    metadata_db, metadata_schema = parse_airflow_conn(cfg["AIRFLOW_SQL_ALCHEMY_CONN"])
     for prefix, database in [("POSTGRES_", cfg["POSTGRES_DB"]), ("BKAIRFLOW_", metadata_db)]:
         for field, value in {"HOST": pg_host, "PORT": "5432", "USER": cfg["POSTGRES_USER"],
                              "PASSWORD": cfg["POSTGRES_PASSWORD"], "DB": database}.items():
@@ -104,8 +135,16 @@ def docker_backup(args: argparse.Namespace) -> Path | None:
     os.environ.pop("PGOPTIONS", None)
 
     def metadata():
-        return psycopg2.connect(host=pg_host, port=5432, dbname=metadata_db, user=cfg["POSTGRES_USER"],
-                                password=cfg["POSTGRES_PASSWORD"])
+        kwargs = dict(
+            host=pg_host,
+            port=5432,
+            dbname=metadata_db,
+            user=cfg["POSTGRES_USER"],
+            password=cfg["POSTGRES_PASSWORD"],
+        )
+        if metadata_schema:
+            kwargs["options"] = f"-c search_path={metadata_schema}"
+        return psycopg2.connect(**kwargs)
 
     def require_idle(cursor) -> None:
         cursor.execute("SELECT count(*) FROM dag_run WHERE dag_id=ANY(%s) AND state IN ('queued','running')", (dags,))
@@ -189,10 +228,7 @@ def docker_backup(args: argparse.Namespace) -> Path | None:
                         copy(journal, stage / "current-owner")
                         yield fence
 
-                components = [
-                    {"name": name, "kind": "postgres", "role": role, "env_prefix": prefix, "binaries_dir": str(args.pg_bin)}
-                    for name, role, prefix in [("warehouse", "warehouse", "POSTGRES_"), ("airflow", "orchestration", "BKAIRFLOW_")]
-                ]
+                components = build_postgres_components(cfg["POSTGRES_DB"], metadata_db, metadata_schema, args.pg_bin)
                 components.extend({"name": "lake_" + job["id"], "kind": "minio", "role": "lake", "bucket": job["target"]["bucket"]}
                                   for job in config["jobs"])
                 components.extend({"name": name, "kind": "directory", "role": role, "path": str(stage / name)}

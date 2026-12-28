@@ -48,8 +48,9 @@ def admitted(function):
 
 
 class OperationStatus:
-    def __init__(self, mode=None, connection=None):
+    def __init__(self, mode=None, connection=None, read_only: bool = False):
         self.mode = mode
+        self.read_only = read_only
         self._warehouse = None
         if connection is None:
             from database.warehouse import WarehouseManager
@@ -61,6 +62,17 @@ class OperationStatus:
             self.conn = connection
             self.pg = not connection.__class__.__module__.startswith("sqlite3")
         self.param = "%s" if self.pg else "?"
+        self.expected = set()
+        for item in os.environ.get("OPS_EXPECTED_PIPELINES", "commerce:unverified,articles:web_content").split(","):
+            if not item.strip():
+                continue
+            pair = tuple(item.strip().split(":"))
+            if len(pair) != 2:
+                raise ValueError("Expected pipeline format is pipeline:source")
+            _labels(*pair)
+            self.expected.add(pair)
+        if self.read_only:
+            return
         from operations.backup import writer_admission
 
         with writer_admission(mode), self.conn:
@@ -82,18 +94,11 @@ class OperationStatus:
             cur.execute(
                 "CREATE TABLE IF NOT EXISTS operations_expectations(pipeline TEXT NOT NULL,source TEXT NOT NULL,registered DOUBLE PRECISION NOT NULL,PRIMARY KEY(pipeline,source))"
             )
-            self.expected = set()
-            for item in os.environ.get("OPS_EXPECTED_PIPELINES", "commerce:unverified,articles:web_content").split(","):
-                if not item.strip():
-                    continue
-                pair = tuple(item.strip().split(":"))
-                if len(pair) != 2:
-                    raise ValueError("Expected pipeline format is pipeline:source")
-                _labels(*pair)
-                self.expected.add(pair)
+            now_ts = time.time()
+            for pair in sorted(self.expected):
                 self._execute(
                     "INSERT INTO operations_expectations VALUES(?,?,?) ON CONFLICT(pipeline,source) DO NOTHING",
-                    (*pair, time.time()),
+                    (*pair, now_ts),
                 )
 
     def __enter__(self):
@@ -226,7 +231,21 @@ class OperationStatus:
             self.set_gauge('stream_progress_timestamp',min(points),'streaming','system')
         if 'window' in measured:self.set_gauge('stream_input_rows',measured['window'][2],'streaming','system')
 
-    def metrics(self):
+    def _query_rows(self, sql, params=()):
+        try:
+            return self._execute(sql, params).fetchall()
+        except Exception as exc:
+            msg = str(exc).lower()
+            if self.read_only and ("no such table" in msg or "does not exist" in msg or "undefinedtable" in msg):
+                if self.pg:
+                    try:
+                        self.conn.rollback()
+                    except Exception:
+                        pass
+                return []
+            raise
+
+    def metrics(self, extra_gauges: dict | None = None):
         lines = []
 
         def emit(name, value, pipeline, source, extra=""):
@@ -234,10 +253,10 @@ class OperationStatus:
             lines.append(f'sentinel_ops_{name}{{pipeline="{pipeline}",source="{source}"{extra}}} {value}')
 
         # SQL groups stay bounded: arbitrary run identifiers never become series.
-        actual_pairs = set(self._execute("SELECT DISTINCT pipeline,source FROM operations_runs").fetchall())
-        for pipeline, source, registered in self._execute(
+        actual_pairs = set(self._query_rows("SELECT DISTINCT pipeline,source FROM operations_runs"))
+        for pipeline, source, registered in self._query_rows(
             "SELECT pipeline,source,registered FROM operations_expectations"
-        ).fetchall():
+        ):
             if (pipeline, source) not in self.expected:
                 continue
             emit("expected_since_timestamp", registered, pipeline, source)
@@ -270,17 +289,31 @@ class OperationStatus:
                 emit(name, value, pipeline, source)
             for state in ("running", "success", "failed"):
                 emit("run_state", int(state == latest[0]), pipeline, source, f',state="{state}"')
-        known = set()
-        for name, pipeline, source, value, observed in self._execute(
+        gauge_map = {}
+        for name, pipeline, source, value, observed in self._query_rows(
             "SELECT name,pipeline,source,value,observed FROM operations_gauges"
-        ).fetchall():
+        ):
             _labels(pipeline, source)
             if name not in GAUGES:
                 raise ValueError("Unregistered gauge in storage")
+            gauge_map[(name, pipeline, source)] = (value, observed)
+        if extra_gauges:
+            observed_now = time.time()
+            for name, val in extra_gauges.items():
+                if name not in GAUGES:
+                    raise ValueError("Unregistered gauge")
+                gauge_map[(name, "platform", "system")] = (float(val), observed_now)
+        known = set()
+        for (name, pipeline, source), (value, observed) in sorted(gauge_map.items()):
             emit(name, value, pipeline, source)
             emit(name + "_observed_timestamp", observed, pipeline, source)
             known.add((name, pipeline, source))
         for name in sorted(GAUGES):
             if (name, "platform", "system") not in known:
                 emit(name, None, "platform", "system")
+        if self.read_only and self.pg:
+            try:
+                self.conn.rollback()
+            except Exception:
+                pass
         return "\n".join(lines) + "\n"

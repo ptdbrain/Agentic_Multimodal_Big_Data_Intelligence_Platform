@@ -475,3 +475,114 @@ def test_airflow_metadata_child_does_not_inherit_source_schema_options(tmp_path,
 
     assert verify_terminal_run(owner)["dag_run_id"] == owner["dag_run_id"]
     assert os.environ["PGOPTIONS"] == "-c search_path=source_simulation"
+
+
+def test_airflow_dag_tasks_record_stage_checkpoints_and_support_mid_dag_resume(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import orchestration.dags.sentinel_daily_pipeline as dag_mod
+    from operations.recovery import plan_recovery, apply_recovery
+    from orchestration.run_manifest import load_manifest, save_manifest
+    from storage.storage_manager import storage
+
+    # Mock stage 1..6 to execute lightweight deterministic writes without spinning up Spark JVM
+    monkeypatch.setattr(
+        dag_mod,
+        "stage_1_ingest_sources",
+        lambda source_type="dataset": {
+            "products_raw": [{"product_id": "p1"}],
+            "reviews_raw": [{"review_id": "r1"}],
+            "prices_raw": [],
+        },
+    )
+
+    def fake_stage_2(products_raw, reviews_raw, prices_raw, effective_mode):
+        storage.write_json("bronze/raw.products/b1.json", products_raw)
+        storage.write_json("bronze/raw.reviews/b1.json", reviews_raw)
+        return {"batches_by_topic": {"raw.products": ["bronze/raw.products/b1.json"], "raw.reviews": ["bronze/raw.reviews/b1.json"]}}
+
+    monkeypatch.setattr(dag_mod, "stage_2_kafka_produce_and_consume", fake_stage_2)
+    monkeypatch.setattr(dag_mod, "stage_3_verify_bronze", lambda consume_result, effective_mode: consume_result)
+    monkeypatch.setattr(
+        dag_mod,
+        "stage_4_spark_batch_silver_dq",
+        lambda **kwargs: {
+            "etl_res": {
+                "products_dq": {
+                    "dataset_name": "products",
+                    "run_id": kwargs["run_id"],
+                    "records_received": 1,
+                    "records_valid": 1,
+                    "records_invalid": 0,
+                    "records_quarantined": 0,
+                    "records_duplicate": 0,
+                    "records_missing": 0,
+                    "dq_score": 100.0,
+                    "source_group": "simulation",
+                },
+                "reviews_dq": {
+                    "dataset_name": "reviews",
+                    "run_id": kwargs["run_id"],
+                    "records_received": 1,
+                    "records_valid": 1,
+                    "records_invalid": 0,
+                    "records_quarantined": 0,
+                    "records_duplicate": 0,
+                    "records_missing": 0,
+                    "dq_score": 100.0,
+                    "source_group": "simulation",
+                },
+            }
+        },
+    )
+    monkeypatch.setattr(
+        "spark.quality.spark_dq.SparkDataQualityEvaluator.check_dq_gate",
+        staticmethod(lambda metrics, run_id=None, required_datasets=None: {"passed": True, "run_id": run_id}),
+    )
+    monkeypatch.setattr(
+        dag_mod,
+        "stage_5_spark_gold_marts",
+        lambda **kwargs: {"marts": {"product_daily_stats": 1}, "anomalies_count": 0},
+    )
+    monkeypatch.setattr(dag_mod, "stage_6_warehouse_and_dashboard", lambda effective_mode: {"synced_tables": {"products": 1}})
+
+    ti = SimpleNamespace(dag_id="sentinel_daily_pipeline", xcom_pull=lambda **kw: None)
+    start_res = dag_mod.task_start(run_id="airflow-mid-crash", params={"mode": "test"}, ti=ti)
+    ctx = {"manifest_path": start_res["manifest_path"], "run_id": "airflow-mid-crash", "params": {"mode": "test"}, "ti": ti}
+    dag_mod.task_collect_and_publish(**ctx)
+    dag_mod.task_spark_batch(**ctx)
+    dag_mod.task_data_quality(**ctx)
+    # Simulate Airflow task failure at gold_analytics!
+    dag_mod.report_run_failure(ctx)
+
+    m = load_manifest(start_res["manifest_path"])
+    assert m.status == "failed"
+    assert list(m.checkpoints) == ["start", "collect_and_publish", "spark_batch", "data_quality"]
+
+    # Mark owner as terminal in mock Airflow adapter and plan resume recovery
+    class StoppedAirflowAdapter:
+        def verify_stopped(self, owner):
+            return {"dag_id": owner["dag_id"], "dag_run_id": owner["dag_run_id"], "metadata_backend": {"db": "airflow"}}
+
+    # Clear live PID from owner to simulate dead Airflow task worker process
+    m.owner.pop("pids", None)
+    save_manifest(m)
+
+    adapter = StoppedAirflowAdapter()
+    plan_file = tmp_path / "resume_gold.json"
+    plan = plan_recovery(start_res["manifest_path"], plan_file, action="resume", airflow_adapter=adapter)
+    assert plan["next_stage"] == "gold_analytics"
+    res1 = apply_recovery(plan_file, plan["plan_hash"], executor=dag_mod.recovery_stage_executor, airflow_adapter=adapter)
+    assert res1["completed_stage"] == "gold_analytics"
+    assert res1["status"] == "running"
+
+    # Continue through warehouse_upsert and finish -> terminal status MUST be 'completed'
+    for idx, expected_stage in enumerate(("warehouse_upsert", "finish")):
+        m2 = load_manifest(start_res["manifest_path"])
+        m2.owner = stopped_owner()
+        save_manifest(m2)
+        pf = tmp_path / f"resume_{idx}.json"
+        p = plan_recovery(start_res["manifest_path"], pf, action="resume")
+        assert p["next_stage"] == expected_stage
+        out = apply_recovery(pf, p["plan_hash"], executor=dag_mod.recovery_stage_executor)
+    assert out["status"] == "completed"
+    assert load_manifest(start_res["manifest_path"]).status == "completed"

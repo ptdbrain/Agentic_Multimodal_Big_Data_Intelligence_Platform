@@ -250,3 +250,20 @@ def test_application_monitoring_configuration_survives_absent_host_mount():
             if option.startswith("--config.file="):
                 assert option.split("=", 1)[1] in recipe
         assert service["restart"] == "unless-stopped"
+
+
+def test_operations_exporter_collect_succeeds_read_only_during_active_backup_maintenance_guard(monkeypatch):
+    from operations.backup import maintenance_guard
+    from operations.status import OperationStatus
+    from monitoring import operations_exporter
+
+    # Initialize status schema before backup starts
+    with OperationStatus(mode="test") as status:
+        status.start("run-before-backup", "commerce", "marketplace", now=1000)
+        status.finish("run-before-backup", 5, 5, 0, now=1010)
+
+    monkeypatch.setenv("OPS_KAFKA_PROBE", "false")
+    # While maintenance_guard holds exclusive lock, Prometheus scrape collect() must NOT raise 503 RuntimeError!
+    with maintenance_guard("test"):
+        scraped = operations_exporter.collect(mode="test")
+    assert 'sentinel_ops_received{pipeline="commerce",source="marketplace"} 5' in scraped
