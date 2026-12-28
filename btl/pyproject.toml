@@ -20,7 +20,10 @@ exclude = [
     "__pycache__",
     ".pytest_cache",
     ".ruff_cache",
-    "storage",
+    "storage/datalake",
+    "storage/minio_root",
+    "storage/captures",
+    "storage/bronze",
     "spark-warehouse",
 ]
 

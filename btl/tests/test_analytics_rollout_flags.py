@@ -33,7 +33,7 @@ def test_environment_local_fallback_opt_in_cannot_enable_integration(monkeypatch
         SparkGoldBuilder(spark=SimpleNamespace())
 
 
-@pytest.mark.parametrize('engine', ['pandas', pytest.param('spark', marks=pytest.mark.spark)])
+@pytest.mark.parametrize('engine', [pytest.param('pandas', marks=pytest.mark.unit), pytest.param('spark', marks=pytest.mark.spark)])
 def test_strict_time_excludes_ingestion_only_rows_and_compatibility_is_explicit(engine, request, monkeypatch):
     reviews = pd.DataFrame([{
         'product_id': 'p1', 'review_id': 'r1', 'rating': 5.0, 'ingested_at': '2026-10-01',

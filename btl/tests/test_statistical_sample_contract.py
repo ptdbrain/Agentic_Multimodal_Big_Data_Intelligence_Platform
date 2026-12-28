@@ -24,7 +24,7 @@ def observations():
     return products, reviews, prices
 
 
-@pytest.mark.parametrize('engine', ['pandas', pytest.param('spark', marks=pytest.mark.spark)])
+@pytest.mark.parametrize('engine', [pytest.param('pandas', marks=pytest.mark.unit), pytest.param('spark', marks=pytest.mark.spark)])
 def test_gold_sample_deviation_is_unknown_for_one_observation_and_zero_for_constant_sample(engine, request):
     products, reviews, prices = observations()
     if engine == 'pandas':

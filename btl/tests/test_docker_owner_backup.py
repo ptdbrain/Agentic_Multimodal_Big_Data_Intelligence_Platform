@@ -2,6 +2,8 @@ from pathlib import PurePosixPath
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 
 def test_backup_archives_owner_history_without_sweeping_other_app_state():
     from scripts.backup_docker_owner import capture_tree
