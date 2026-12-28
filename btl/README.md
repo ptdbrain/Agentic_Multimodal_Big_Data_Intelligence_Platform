@@ -1,12 +1,12 @@
 # SentinelAI — Agentic Multimodal Big Data Intelligence Platform
 
-Kế hoạch bàn giao hiện tại ghi phạm vi Giai đoạn 1, tiêu chí thu web, phép đo hiệu năng và lịch nghiệm thu vận hành. [Kế hoạch hoàn thiện](docs/superpowers/plans/2026-11-21-project-completion.md) · [Báo cáo nghiệm thu mới nhất](docs/reports/project_completion_evening_2026-11-26.md)
+Kế hoạch bàn giao hiện tại ghi phạm vi Giai đoạn 1, tiêu chí thu web, phép đo hiệu năng và hồ sơ đóng nghiệm thu bảo vệ đồ án. [Kế hoạch khắc phục & hoàn thiện](docs/superpowers/plans/2026-12-28-system-review-remediation.md) · [Báo cáo đóng nghiệm thu Giai đoạn 1 (28/12/2026)](docs/reports/phase1_final_closeout_2026-12-28.md)
 
 ## Current scope and status
 
 The current implementation covers non-AI ingestion, processing, statistical analytics and serving. Sources are managed separately: observed marketplace data, observed web articles and explicitly labelled simulation. Currency values retain their source units. Collection cadence and processing latency are separate measurements.
 
-The Docker deployment owns source scheduling and serves the dashboard. It includes dataset-bound dashboard sessions, SQL streaming receipts, statistical alerts, transactional Elasticsearch publishing and verified input lineage. **Phase 1 operational acceptance remains open** while hourly checks measure the 72-hour observation period. [Acceptance criteria and evidence](docs/reports/project_completion_evening_2026-11-26.md)
+The Docker deployment owns source scheduling and serves the dashboard. It includes dataset-bound dashboard sessions, SQL streaming receipts, statistical alerts, transactional Elasticsearch publishing and verified input lineage. **Phase 1 engineering & academic handoff is closed as of 2026-12-28** after 633 hours of multi-source operational observation (50 verified scheduled source cycles across Tiki, Web and Simulation, 1,033,036 verified historical transactions, and 1,050 passing local Unit + Spark JVM tests); continuous 99% 24/7 server-uptime certification remains outside single-workstation hosting boundaries. [Phase 1 closeout report and evidence](docs/reports/phase1_final_closeout_2026-12-28.md)
 
 Integration/production require actual Kafka, MinIO, PostgreSQL and Elasticsearch. Local/test storage must be selected explicitly; service failures do not silently switch to local data or simulation.
 

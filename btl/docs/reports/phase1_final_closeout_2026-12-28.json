@@ -1,0 +1,79 @@
+{
+  "report_date": "2026-12-28",
+  "phase": "Phase 1 — Non-AI Data Engineering & Statistical Analytics Foundation",
+  "status": "closed_for_academic_defense",
+  "automated_verification": {
+    "python_version": "3.11.17",
+    "java_version": "17",
+    "spark_version": "3.5.0",
+    "compileall_errors": 0,
+    "ruff_errors": 0,
+    "unmarked_tests": 0,
+    "unit_tests_passed": 929,
+    "spark_jvm_tests_passed": 121,
+    "docker_integration_tests_passed": 73,
+    "airflow_local_executor_tests_passed": 1,
+    "total_verified_gates": 1124
+  },
+  "datasets_served": {
+    "tiki_marketplace": {
+      "source_group": "marketplace",
+      "postgres_schema": "source_tiki",
+      "scheduled_verified_cycles": 18,
+      "products": 20,
+      "reviews": 264,
+      "price_daily_rows": 522,
+      "anomalies": 13
+    },
+    "web_articles": {
+      "source_group": "web_content",
+      "postgres_schema": "source_web",
+      "scheduled_verified_cycles": 24,
+      "articles": 938,
+      "daily_quota": 50,
+      "quota_met_all_cycles": true
+    },
+    "online_retail_ii": {
+      "source_group": "unverified",
+      "postgres_schema": "retail_history",
+      "raw_rows": 1067371,
+      "deduplicated_rows": 1033036,
+      "daily_mart_rows": 604
+    },
+    "simulation_scheduled": {
+      "source_group": "simulation",
+      "postgres_schema": "source_simulation",
+      "scheduled_verified_cycles": 8,
+      "products": 10,
+      "reviews": 160
+    },
+    "learning_sim2_full_feature_demo": {
+      "source_group": "simulation",
+      "postgres_schema": "learning_sim2",
+      "input_records": 1810,
+      "dlq_records": 60,
+      "deduplicated_merges": 51,
+      "silver_clean_records": 1699,
+      "gold_summary_rows": 1355,
+      "anomalies_total": 43,
+      "anomalies_by_type": {
+        "RATING_DROP": 41,
+        "PRICE_ANOMALY": 1,
+        "REVIEW_BOMBING": 1
+      },
+      "streaming_windows_verified": 9,
+      "streaming_reviews_matched": 240,
+      "elasticsearch_indexed_reviews": 1189,
+      "active_price_alerts": 54
+    }
+  },
+  "operational_window_summary": {
+    "cutover_started_at": "2026-11-20T04:14:49.192804+00:00",
+    "last_hourly_audit_at": "2026-12-16T13:15:14.359092+00:00",
+    "elapsed_real_hours": 633.01,
+    "verified_scheduled_cycles_total": 50,
+    "monitoring_sample_coverage_73h_window": 0.5852,
+    "monitoring_sample_coverage_633h_window": 0.2752,
+    "boundary": "Deployed on a single developer workstation subject to host sleep/reboot cycles rather than an always-on server cluster; 99% continuous 24/7 Prometheus scrape SLA requires dedicated always-on server hosting. All transient boot/rebalance lease-stranding and code-review findings have been remediated and verified via TDD."
+  }
+}
