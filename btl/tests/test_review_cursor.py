@@ -72,3 +72,22 @@ def test_deleted_resume_anchor_restarts_without_advancing_committed_frontier():
     recovered = collect_review_delta(Pages(remaining), "p", result["cursor"], max_pages=4)
     assert recovered["complete"]
     assert {row["id"] for row in recovered["rows"]} == {row["id"] for row in remaining}
+
+
+def test_single_page_budget_progresses_across_pages_without_livelock():
+    from ingestion.review_cursor import collect_review_delta
+
+    rows = [{"id": str(i)} for i in range(45, 0, -1)]
+    cursor = {"ids": []}
+    captured = []
+    for _ in range(8):
+        crawler = Pages(rows)
+        result = collect_review_delta(crawler, "p", cursor, max_pages=1)
+        assert len(crawler.pages) == 1
+        captured.extend(result["rows"])
+        cursor = result["cursor"]
+        if result["complete"]:
+            break
+    else:
+        pytest.fail("collect_review_delta livelocked when max_pages=1")
+    assert {row["id"] for row in captured} == {str(i) for i in range(1, 46)}

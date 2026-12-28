@@ -56,6 +56,17 @@ def collect_review_delta(crawler, product_id, cursor=None, max_pages=10):
         page += 1
     if complete:
         next_cursor = {"ids": sorted(known | pending_ids | seen)}
+    elif not searching and not seen:
+        # The resume anchor matched the final item of page - 1 within a 1-page budget;
+        # advance directly to `page` so single-page budgets make forward progress.
+        next_cursor = {
+            "ids": sorted(known),
+            "pending": {
+                "ids": sorted(pending_ids),
+                "anchor": None,
+                "page": page,
+            },
+        }
     else:
         next_cursor = {
             "ids": sorted(known),

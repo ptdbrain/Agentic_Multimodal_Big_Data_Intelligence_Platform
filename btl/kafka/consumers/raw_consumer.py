@@ -46,8 +46,8 @@ class RawConsumer:
             group_id=self.group_id,
             enable_auto_commit=False,
             max_poll_records=5000,
-            value_deserializer=lambda x: json.loads(x.decode('utf-8')) if x else None,
-            key_deserializer=lambda x: x.decode('utf-8') if x else None,
+            value_deserializer=None,
+            key_deserializer=lambda x: x.decode('utf-8', errors='replace') if isinstance(x, (bytes, bytearray)) else x,
             auto_offset_reset=self.auto_offset_reset,
         )
         try:
@@ -252,6 +252,41 @@ class RawConsumer:
         return None, True
 
     @staticmethod
+    def _decode_wire_value(raw_val: Any) -> Tuple[bool, List[str], Any]:
+        """Decode raw wire payload outside KafkaConsumer.poll() so poison pills route to DLQ."""
+        import base64
+
+        if isinstance(raw_val, dict):
+            return True, [], raw_val
+        if raw_val is None:
+            return False, ["DESERIALIZATION_ERROR: Empty or null wire payload"], {"raw_value": None}
+        if isinstance(raw_val, (bytes, bytearray, memoryview)):
+            raw_bytes = bytes(raw_val)
+            try:
+                decoded_text = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                return (
+                    False,
+                    [f"DESERIALIZATION_ERROR: Invalid UTF-8 payload ({exc})"],
+                    {"raw_bytes_b64": base64.b64encode(raw_bytes).decode("ascii")},
+                )
+            try:
+                parsed = json.loads(decoded_text)
+            except json.JSONDecodeError as exc:
+                return (
+                    False,
+                    [f"DESERIALIZATION_ERROR: Malformed JSON payload ({exc})"],
+                    {"raw_text": decoded_text},
+                )
+            return True, [], parsed
+        if isinstance(raw_val, str):
+            try:
+                return True, [], json.loads(raw_val)
+            except json.JSONDecodeError as exc:
+                return False, [f"DESERIALIZATION_ERROR: Malformed JSON payload ({exc})"], {"raw_text": raw_val}
+        return False, ["DESERIALIZATION_ERROR: Unsupported wire payload type"], {"raw_value": str(raw_val)}
+
+    @staticmethod
     def _extract_msg_id(raw_val: Any, record_item: Any = None) -> str:
         """Resolves canonical review_id, event_id, or key from message payload."""
         if isinstance(raw_val, dict):
@@ -424,134 +459,154 @@ class RawConsumer:
 
             # Group partitions by topic so each topic writes a consolidated Bronze batch
             topic_partitions: Dict[str, List[Tuple[Any, List[Any]]]] = {}
+            uncommitted_first_offsets: Dict[Any, int] = {}
             for tp, records in polled.items():
                 topic_partitions.setdefault(tp.topic, []).append((tp, records))
+                if records:
+                    uncommitted_first_offsets[tp] = records[0].offset
 
-            for topic, tp_list in topic_partitions.items():
-                valid_batch: List[Dict[str, Any]] = []
-                valid_msg_entries: List[Dict[str, Any]] = []
-                dlq_msg_entries: List[Dict[str, Any]] = []
-                tp_offsets: Dict[Any, int] = {}
-                topic_failed = False
+            try:
+                for topic, tp_list in topic_partitions.items():
+                    valid_batch: List[Dict[str, Any]] = []
+                    valid_msg_entries: List[Dict[str, Any]] = []
+                    dlq_msg_entries: List[Dict[str, Any]] = []
+                    tp_offsets: Dict[Any, int] = {}
+                    topic_failed = False
 
-                for tp, records in tp_list:
-                    highest_offset = -1
-                    for record in records:
-                        total_consumed += 1
-                        self.current_consumed_count = total_consumed
-                        highest_offset = max(highest_offset, record.offset)
-                        is_valid, errors, canonical_env = self.validate_message(topic, record.value)
+                    for tp, records in tp_list:
+                        highest_offset = -1
+                        for record in records:
+                            total_consumed += 1
+                            self.current_consumed_count = total_consumed
+                            highest_offset = max(highest_offset, record.offset)
+                            wire_ok, wire_errors, decoded_val = self._decode_wire_value(record.value)
+                            if wire_ok:
+                                is_valid, errors, canonical_env = self.validate_message(topic, decoded_val)
+                                dlq_error_type = "SCHEMA_VALIDATION_ERROR"
+                            else:
+                                is_valid, errors, canonical_env = False, wire_errors, None
+                                dlq_error_type = "DESERIALIZATION_ERROR"
 
-                        # Metric 1: validation_latency_ms (send -> validation complete)
-                        t_val_perf = time.perf_counter()
-                        t_val_epoch_ms = time.time() * 1000.0
-                        sent_perf, sent_epoch_ms = self._extract_send_time(record, canonical_env or record.value)
-                        msg_id = self._extract_msg_id(canonical_env or record.value, record)
+                            # Metric 1: validation_latency_ms (send -> validation complete)
+                            t_val_perf = time.perf_counter()
+                            t_val_epoch_ms = time.time() * 1000.0
+                            sent_perf, sent_epoch_ms = self._extract_send_time(record, canonical_env or decoded_val)
+                            msg_id = self._extract_msg_id(canonical_env or decoded_val, record)
 
-                        val_lat_ms, is_timing_err = self._compute_message_latency(
-                            t_val_perf, t_val_epoch_ms, sent_perf, sent_epoch_ms
-                        )
-                        if is_timing_err:
-                            timing_measurement_errors += 1
-                        else:
-                            validation_latencies_ms.append(val_lat_ms)
+                            val_lat_ms, is_timing_err = self._compute_message_latency(
+                                t_val_perf, t_val_epoch_ms, sent_perf, sent_epoch_ms
+                            )
+                            if is_timing_err:
+                                timing_measurement_errors += 1
+                            else:
+                                validation_latencies_ms.append(val_lat_ms)
 
-                        msg_entry = {
-                            "id": msg_id,
-                            "review_id": msg_id,
-                            "topic": topic,
-                            "sent_mono": sent_perf,
-                            "sent_epoch_ms": sent_epoch_ms,
-                            "validation_mono": t_val_perf,
-                            "processed_mono": t_val_perf,
-                            "validation_latency_ms": val_lat_ms,
-                            "latency_ms": val_lat_ms if val_lat_ms is not None else 0.0,
-                            "durable_sink_latency_ms": None,
-                            "sink_mono": None,
-                            "sink_includes_batch_buffering": True,
-                            "is_valid": is_valid,
-                        }
-                        message_latencies.append(msg_entry)
+                            msg_entry = {
+                                "id": msg_id,
+                                "review_id": msg_id,
+                                "topic": topic,
+                                "sent_mono": sent_perf,
+                                "sent_epoch_ms": sent_epoch_ms,
+                                "validation_mono": t_val_perf,
+                                "processed_mono": t_val_perf,
+                                "validation_latency_ms": val_lat_ms,
+                                "latency_ms": val_lat_ms if val_lat_ms is not None else 0.0,
+                                "durable_sink_latency_ms": None,
+                                "sink_mono": None,
+                                "sink_includes_batch_buffering": True,
+                                "is_valid": is_valid,
+                            }
+                            message_latencies.append(msg_entry)
 
-                        if is_valid and canonical_env is not None:
-                            valid_batch.append(canonical_env)
-                            valid_msg_entries.append(msg_entry)
-                            total_valid += 1
-                        else:
-                            # Route through durable DLQ
-                            try:
-                                dlq_res = dlq_handler.send_to_dlq(
-                                    error_type="SCHEMA_VALIDATION_ERROR",
-                                    source_topic=topic,
-                                    partition=tp.partition,
-                                    offset=record.offset,
-                                    payload=record.value,
-                                    errors=errors
+                            if is_valid and canonical_env is not None:
+                                valid_batch.append(canonical_env)
+                                valid_msg_entries.append(msg_entry)
+                                total_valid += 1
+                            else:
+                                # Route through durable DLQ
+                                try:
+                                    dlq_res = dlq_handler.send_to_dlq(
+                                        error_type=dlq_error_type,
+                                        source_topic=topic,
+                                        partition=tp.partition,
+                                        offset=record.offset,
+                                        payload=decoded_val,
+                                        errors=errors
+                                    )
+                                    quarantined_records.append(dlq_res)
+                                    dlq_msg_entries.append(msg_entry)
+                                    total_dlq += 1
+                                except Exception as e:
+                                    topic_failed = True
+                                    print(f"[RawConsumer CRITICAL] DLQ failure on {topic}[{tp.partition}]@{record.offset}: {e}")
+                                    raise
+                        if highest_offset >= 0:
+                            tp_offsets[tp] = highest_offset
+
+                    # Metric 2: durable_sink_latency_ms (send -> Bronze batch write confirmed, includes batch buffering)
+                    if valid_batch and not topic_failed:
+                        try:
+                            written_path = self.save_raw_batch(topic, valid_batch)
+                            t_sink_perf = time.perf_counter()
+                            t_sink_epoch_ms = time.time() * 1000.0
+                            batches_written.append(str(written_path))
+                            batches_by_topic.setdefault(topic, []).append(str(written_path))
+                            topic_counts[topic] = topic_counts.get(topic, 0) + len(valid_batch)
+
+                            for m in valid_msg_entries:
+                                m["sink_mono"] = t_sink_perf
+                                m["durable_sink_status"] = "bronze_written"
+                                s_lat, s_err = self._compute_message_latency(
+                                    t_sink_perf, t_sink_epoch_ms, m["sent_mono"], m["sent_epoch_ms"]
                                 )
-                                quarantined_records.append(dlq_res)
-                                dlq_msg_entries.append(msg_entry)
-                                total_dlq += 1
-                            except Exception as e:
-                                topic_failed = True
-                                print(f"[RawConsumer CRITICAL] DLQ failure on {topic}[{tp.partition}]@{record.offset}: {e}")
-                                raise
-                    if highest_offset >= 0:
-                        tp_offsets[tp] = highest_offset
+                                if s_err:
+                                    timing_measurement_errors += 1
+                                else:
+                                    durable_sink_latencies_ms.append(s_lat)
+                                    m["durable_sink_latency_ms"] = s_lat
+                        except Exception as write_err:
+                            topic_failed = True
+                            print(f"[RawConsumer Error] Failed to write Bronze batch for {topic}: {write_err}")
+                            raise
 
-                # Metric 2: durable_sink_latency_ms (send -> Bronze batch write confirmed, includes batch buffering)
-                if valid_batch and not topic_failed:
-                    try:
-                        written_path = self.save_raw_batch(topic, valid_batch)
-                        t_sink_perf = time.perf_counter()
-                        t_sink_epoch_ms = time.time() * 1000.0
-                        batches_written.append(str(written_path))
-                        batches_by_topic.setdefault(topic, []).append(str(written_path))
-                        topic_counts[topic] = topic_counts.get(topic, 0) + len(valid_batch)
+                    # Flush DLQ handler and record sink latency for quarantined records
+                    if dlq_msg_entries and not topic_failed:
+                        try:
+                            dlq_handler.flush()
+                            t_dlq_perf = time.perf_counter()
+                            t_dlq_epoch_ms = time.time() * 1000.0
+                            for m in dlq_msg_entries:
+                                m["sink_mono"] = t_dlq_perf
+                                m["durable_sink_status"] = "dlq_persisted"
+                                s_lat, s_err = self._compute_message_latency(
+                                    t_dlq_perf, t_dlq_epoch_ms, m["sent_mono"], m["sent_epoch_ms"]
+                                )
+                                if s_err:
+                                    timing_measurement_errors += 1
+                                else:
+                                    durable_sink_latencies_ms.append(s_lat)
+                                    m["durable_sink_latency_ms"] = s_lat
+                        except Exception as dlq_err:
+                            topic_failed = True
+                            print(f"[RawConsumer Error] Failed to flush DLQ for {topic}: {dlq_err}")
+                            raise
 
-                        for m in valid_msg_entries:
-                            m["sink_mono"] = t_sink_perf
-                            m["durable_sink_status"] = "bronze_written"
-                            s_lat, s_err = self._compute_message_latency(
-                                t_sink_perf, t_sink_epoch_ms, m["sent_mono"], m["sent_epoch_ms"]
-                            )
-                            if s_err:
-                                timing_measurement_errors += 1
-                            else:
-                                durable_sink_latencies_ms.append(s_lat)
-                                m["durable_sink_latency_ms"] = s_lat
-                    except Exception as write_err:
-                        topic_failed = True
-                        print(f"[RawConsumer Error] Failed to write Bronze batch for {topic}: {write_err}")
-                        raise
-
-                # Flush DLQ handler and record sink latency for quarantined records
-                if dlq_msg_entries and not topic_failed:
-                    try:
-                        dlq_handler.flush()
-                        t_dlq_perf = time.perf_counter()
-                        t_dlq_epoch_ms = time.time() * 1000.0
-                        for m in dlq_msg_entries:
-                            m["sink_mono"] = t_dlq_perf
-                            m["durable_sink_status"] = "dlq_persisted"
-                            s_lat, s_err = self._compute_message_latency(
-                                t_dlq_perf, t_dlq_epoch_ms, m["sent_mono"], m["sent_epoch_ms"]
-                            )
-                            if s_err:
-                                timing_measurement_errors += 1
-                            else:
-                                durable_sink_latencies_ms.append(s_lat)
-                                m["durable_sink_latency_ms"] = s_lat
-                    except Exception as dlq_err:
-                        topic_failed = True
-                        print(f"[RawConsumer Error] Failed to flush DLQ for {topic}: {dlq_err}")
-                        raise
-
-                # Commit partition offsets strictly if all records in this topic succeeded
-                if not topic_failed and tp_offsets:
-                    for tp, high_off in tp_offsets.items():
-                        commit_target = OffsetAndMetadata(high_off + 1, "", -1)
-                        self.consumer.commit({tp: commit_target})
-                        committed_offsets[f"{tp.topic}-{tp.partition}"] = high_off + 1
+                    # Commit partition offsets strictly if all records in this topic succeeded
+                    if not topic_failed and tp_offsets:
+                        for tp, high_off in tp_offsets.items():
+                            commit_target = OffsetAndMetadata(high_off + 1, "", -1)
+                            self.consumer.commit({tp: commit_target})
+                            committed_offsets[f"{tp.topic}-{tp.partition}"] = high_off + 1
+                            uncommitted_first_offsets.pop(tp, None)
+            except Exception:
+                if self.consumer is not None and uncommitted_first_offsets:
+                    for tp, first_offset in list(uncommitted_first_offsets.items()):
+                        try:
+                            self.consumer.seek(tp, first_offset)
+                        except Exception:
+                            self.close()
+                            break
+                raise
 
             dlq_handler.flush()
 

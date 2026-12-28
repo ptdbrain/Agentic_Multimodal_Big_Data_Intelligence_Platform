@@ -18,7 +18,18 @@ class ReplayEngine:
     """
     
     def __init__(self, producer: Optional[StreamProducer] = None):
+        self._owns_producer = producer is None
         self.producer = producer or StreamProducer()
+
+    def close(self) -> None:
+        if self._owns_producer and self.producer is not None:
+            self.producer.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
     def replay_dataset(
         self,
@@ -27,7 +38,8 @@ class ReplayEngine:
         rate: Optional[float] = None,
         limit: Optional[int] = None,
         key_field: Optional[str] = None,
-        timestamp_fields: Optional[List[str]] = None
+        timestamp_fields: Optional[List[str]] = None,
+        override_timestamps: bool = False,
     ) -> Dict[str, Any]:
         p = Path(file_path)
         data = FileLoader.load_records(p)
@@ -43,17 +55,26 @@ class ReplayEngine:
         ts_fields = timestamp_fields or ["timestamp", "review_date", "created_at"]
 
         for record in data:
-            # Replay with current timestamp
             record_copy = dict(record)
-            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            for tf in ts_fields:
-                if tf in record_copy:
-                    record_copy[tf] = now_iso
-            
+            if override_timestamps:
+                now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                for tf in ts_fields:
+                    if tf in record_copy:
+                        record_copy[tf] = now_iso
+            if record_copy.get("acquisition_method") in ("live", "snapshot_replay"):
+                record_copy.setdefault("original_acquisition_method", record_copy["acquisition_method"])
+                record_copy["acquisition_method"] = "snapshot_replay"
+
             if key_field:
                 key = record_copy.get(key_field)
             else:
-                key = record_copy.get("product_id") or record_copy.get("review_id") or record_copy.get("id")
+                key = (
+                    record_copy.get("article_id")
+                    or record_copy.get("price_id")
+                    or record_copy.get("review_id")
+                    or record_copy.get("product_id")
+                    or record_copy.get("id")
+                )
 
             self.producer.send_message(topic, key=str(key) if key else None, value=record_copy)
             emitted += 1
