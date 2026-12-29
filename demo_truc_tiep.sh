@@ -18,7 +18,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER}"; then
 fi
 
 # Trang chủ nằm ngoài thư mục pages/
-PAGES=$(docker exec "${CONTAINER}" sh -c 'ls dashboard/pages/*.py | wc -l')
+PAGES=$(docker exec "${CONTAINER}" sh -c 'ls dashboard/pages/[0-9]*.py | wc -l')
 PAGES=$((PAGES + 1))
 
 page_link() {  # <nhãn> <đường dẫn> <tệp trang>
