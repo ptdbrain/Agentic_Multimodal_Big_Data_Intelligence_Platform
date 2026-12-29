@@ -62,16 +62,24 @@ def test_app_selects_commerce_and_article_sources_independently(tmp_path, monkey
     assert before == {k: v for k, v in os.environ.items() if k.startswith("POSTGRES") or k == "PGOPTIONS"}
     app.switch_page("pages/10_Streaming.py").run(timeout=25)
     assert not app.exception
-    assert any("Chưa có generation" in item.value for item in app.markdown)
+    assert any("Chưa bật xử lý trực tuyến" in item.value for item in app.markdown)
     app.switch_page("pages/11_Search.py").run(timeout=25)
     assert not app.exception
     assert any("Chỉ mục chưa sẵn sàng" in item.value for item in app.markdown)
     app.switch_page("pages/6_Anomalies.py").run(timeout=25)
     assert not app.exception
+    # The chosen dataset must survive every page change, not fall back to the first in the list
+    app.selectbox(key="dashboard_data_scope").set_value("all").run(timeout=25)
+    app.selectbox(key="serving_commerce").set_value("simulation").run(timeout=25)
+    for page in ("9_Basic_Analytics", "5_Trends", "8_Web_Content", "6_Anomalies"):
+        app.switch_page(f"pages/{page}.py").run(timeout=25)
+        assert not app.exception
+        assert app.selectbox(key="serving_commerce").value == "simulation", page
+    app.selectbox(key="dashboard_data_scope").set_value("real").run(timeout=25)
     assert any("Chưa có đánh giá thống kê" in item.value for item in app.info)
     app.switch_page("pages/12_Lineage.py").run(timeout=25)
     assert not app.exception
-    assert any("Chưa có receipt" in item.value for item in app.markdown)
+    assert any("Chưa có thông tin truy vết" in item.value for item in app.markdown)
     # Exercise actual buttons against pinned Parquet/JSON, rather than only empty-state rendering.
     import hashlib, json
     from datetime import date
@@ -148,7 +156,7 @@ def test_app_selects_commerce_and_article_sources_independently(tmp_path, monkey
         timeout=25
     )
     app.date_input[0].set_value(date(2026, 11, 13)).run(timeout=25)
-    next(widget for widget in app.text_input if widget.label == "product_id").set_value("p").run(timeout=25)
+    next(widget for widget in app.text_input if widget.label == "Mã sản phẩm").set_value("p").run(timeout=25)
     next(widget for widget in app.button if widget.label == "Kiểm tra bằng chứng").click().run(timeout=25)
     assert not app.exception
     assert any("verified_aggregate" in item.value for item in app.markdown)

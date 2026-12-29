@@ -15,4 +15,4 @@ RUN /opt/airflow-venv/bin/python -c 'import pathlib,site; (pathlib.Path(site.get
 ENV PATH=/opt/project-venv/bin:/opt/spark/bin:/usr/local/bin:/usr/bin:/bin
 COPY . /app
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["python", "-m", "streamlit", "run", "dashboard/app.py", "--server.address=0.0.0.0", "--server.port=8502", "--browser.gatherUsageStats=false"]
+CMD ["python", "scripts/run_dashboard.py", "--server.address=0.0.0.0", "--server.port=8502", "--browser.gatherUsageStats=false"]

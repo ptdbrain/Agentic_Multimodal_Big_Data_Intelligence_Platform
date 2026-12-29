@@ -1,13 +1,48 @@
 [theme]
-base = "light"
-primaryColor = "#6D5AE6"
-backgroundColor = "#F5F6FA"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1B2540"
-font = "sans serif"
+base = "dark"
+primaryColor = "#338CED"
+backgroundColor = "#0B1120"
+secondaryBackgroundColor = "#1C2A42"
+textColor = "#E8EDF5"
+linkColor = "#7CBBF5"
+borderColor = "#2A3954"
+showWidgetBorder = true
+baseRadius = "10px"
+font = "'Be Vietnam Pro', sans-serif"
+headingFont = "'Be Vietnam Pro', sans-serif"
+headingFontSizes = ["1.75rem", "1.25rem", "1.0625rem"]
+headingFontWeights = [600, 600, 600]
+
+[theme.sidebar]
+backgroundColor = "#0A101E"
+secondaryBackgroundColor = "#1C2A42"
+
+[[theme.fontFaces]]
+family = "Be Vietnam Pro"
+url = "app/static/BeVietnamPro-400.ttf"
+weight = 400
+
+[[theme.fontFaces]]
+family = "Be Vietnam Pro"
+url = "app/static/BeVietnamPro-500.ttf"
+weight = 500
+
+[[theme.fontFaces]]
+family = "Be Vietnam Pro"
+url = "app/static/BeVietnamPro-600.ttf"
+weight = 600
+
+[[theme.fontFaces]]
+family = "Be Vietnam Pro"
+url = "app/static/BeVietnamPro-700.ttf"
+weight = 700
+
+[server]
+enableStaticServing = true
 
 [client]
 showSidebarNavigation = false
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false
