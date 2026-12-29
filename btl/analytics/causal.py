@@ -56,6 +56,8 @@ class StatisticalConfig:
 
         value = settings.analytics
         return cls(
+            history_hours=value.stream_history_hours,
+            min_windows=value.stream_min_windows,
             burst_multiplier=value.burst_threshold_multiplier,
             min_burst=value.burst_min_reviews,
             bombing_rating=value.bombing_rating_threshold,
