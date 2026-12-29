@@ -49,7 +49,7 @@ class Elasticsearch:
 
     def request(self, method: str, path: str, **kwargs: Unpack[RequestOptions]) -> dict:
         response = self.session.request(method, self.endpoint + path, timeout=30, **kwargs)
-        if response.status_code == 404 and path.startswith("/_alias/"):
+        if response.status_code == 404 and (path.startswith("/_alias/") or path.endswith("/_alias")):
             return {}
         response.raise_for_status()
         result = response.json()
@@ -86,7 +86,7 @@ class SearchWorker:
                     return 0
                 current = generation[0]
                 jobs = store.execute(
-                    "SELECT generation,entity_kind,state FROM search_jobs WHERE dataset_id=? AND state!='complete' ORDER BY created_at,entity_kind",
+                    "SELECT generation,entity_kind,state FROM search_jobs WHERE dataset_id=? AND state NOT IN ('complete','superseded') ORDER BY created_at,entity_kind",
                     (self.binding.id,),
                 ).fetchall()
                 connection.commit()
@@ -110,14 +110,56 @@ class SearchWorker:
                                 (type(error).__name__, self.binding.id, gen, entity),
                             )
                         raise
+                self._prune_retired_indices(store, current)
             return completed
         finally:
             connection.close()
+
+    def _prune_retired_indices(self, store: ServingStore, generation: str) -> int:
+        import re
+
+        in_flight = store.execute(
+            "SELECT COUNT(*) FROM search_jobs WHERE dataset_id=? AND state='building'",
+            (self.binding.id,),
+        ).fetchone()[0]
+        protected_rows = store.execute(
+            "SELECT index_name FROM search_jobs WHERE dataset_id=? AND generation=? AND index_name IS NOT NULL",
+            (self.binding.id, generation),
+        ).fetchall()
+        store.conn.commit()
+        if in_flight:
+            return 0
+        protected = {row[0] for row in protected_rows if row[0]}
+        entities = ("articles",) if self.binding.kind == "web" else ("products", "reviews")
+        deleted = 0
+        for entity in entities:
+            alias = f"sentinel-{self.binding.id}-{entity}-read"
+            active_targets = set(self.request("GET", "/_alias/" + alias))
+            if not active_targets:
+                continue
+            listing = self.request("GET", f"/sentinel-{self.binding.id}-{entity}-*/_alias")
+            pattern = re.compile(rf"^sentinel-{re.escape(self.binding.id)}-{entity}-[0-9a-f]{{32}}$")
+            for index_name, meta in listing.items():
+                aliases = meta.get("aliases", {}) if isinstance(meta, dict) else {}
+                if (
+                    pattern.fullmatch(index_name)
+                    and index_name not in active_targets
+                    and index_name not in protected
+                    and not aliases
+                ):
+                    try:
+                        self.request("DELETE", "/" + index_name)
+                        deleted += 1
+                    except Exception:
+                        pass
+        return deleted
 
     def _publish(self, store: ServingStore, generation: str, entity: str) -> bool:
         read = connect_dataset(self.binding)
         index = "sentinel-" + self.binding.id + "-" + entity + "-" + uuid.uuid4().hex
         alias = "sentinel-" + self.binding.id + "-" + entity + "-read"
+        index_created = False
+        published = False
         try:
             if self.binding.sqlite_path is None:
                 read.set_session(readonly=True, isolation_level="REPEATABLE READ")
@@ -174,6 +216,7 @@ class SearchWorker:
             )
             if not created.get("acknowledged"):
                 raise RuntimeError("Search generation creation not acknowledged")
+            index_created = True
             cursor = (
                 read.cursor(name="search_snapshot_" + uuid.uuid4().hex)
                 if self.binding.sqlite_path is None
@@ -243,12 +286,24 @@ class SearchWorker:
                 actions.append({"add": {"index": index, "alias": alias}})
                 if not self.request("POST", "/_aliases", json={"actions": actions}).get("acknowledged"):
                     raise RuntimeError("Search alias publication not acknowledged")
+                published = True
+                for retired in existing:
+                    if retired != index:
+                        try:
+                            self.request("DELETE", "/" + retired)
+                        except Exception:
+                            pass
                 store.execute(
                     "UPDATE search_jobs SET state='complete',document_count=?,content_sha256=?,completed_at=? WHERE dataset_id=? AND generation=? AND entity_kind=?",
                     (count, content.hexdigest(), now(), self.binding.id, generation, entity),
                 )
             return True
         finally:
+            if index_created and not published:
+                try:
+                    self.request("DELETE", "/" + index)
+                except Exception:
+                    pass
             read.close()
 
 

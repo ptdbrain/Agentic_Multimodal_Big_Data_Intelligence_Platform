@@ -24,6 +24,11 @@ def isolated_local_runtime(request, tmp_path):
     try:
         yield
     finally:
+        try:
+            from kafka.dlq.dead_letter import dlq_handler
+            dlq_handler.clear()
+        except Exception:
+            pass
         settings.__dict__.clear()
         settings.__dict__.update(previous.__dict__)
         storage.__dict__.clear()

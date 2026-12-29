@@ -224,6 +224,29 @@ class DashboardDB:
             statement += f" LIMIT {limit}"
         return self.query(statement)
 
+    def count_table(self, table: str) -> int:
+        if not self._columns(table):
+            return 0
+        df = self.query(f"SELECT COUNT(*) AS cnt FROM {self._table_source(table)} AS scoped_count")
+        if df.empty or df["cnt"].iloc[0] is None or pd.isna(df["cnt"].iloc[0]):
+            return 0
+        return int(df["cnt"].iloc[0])
+
+    def get_stream_windows(self, generation: str, max_batch: Optional[int] = None) -> pd.DataFrame:
+        columns = self._columns("stream_windows")
+        if not columns:
+            return pd.DataFrame()
+        import re
+
+        if not generation or not re.fullmatch(r"[A-Za-z0-9_.:+-]{1,128}", str(generation)):
+            raise ValueError("Invalid stream generation identifier")
+        where = f"generation = '{generation}'"
+        if max_batch is not None:
+            if isinstance(max_batch, bool) or not isinstance(max_batch, int):
+                raise ValueError("Integer batch frontier required")
+            where += f" AND batch_id <= {max_batch}"
+        return self.query(f"SELECT * FROM {self._table_source('stream_windows')} AS scoped_windows WHERE {where}")
+
     def get_product_daily_stats(self) -> pd.DataFrame:
         return self.read_table("product_daily_stats", order_by="date")
 
@@ -236,10 +259,12 @@ class DashboardDB:
     def get_price_daily_stats(self) -> pd.DataFrame:
         return self.read_table("price_daily_stats", order_by="date")
 
-    def get_anomaly_events(self) -> pd.DataFrame:
-        return self.read_table("anomaly_events", order_by="timestamp", limit=100)
+    def get_anomaly_events(self, limit: int = 2000) -> pd.DataFrame:
+        return self.read_table("anomaly_events", order_by="timestamp", limit=limit)
 
     def get_data_quality_metrics(self) -> pd.DataFrame:
+        if not self._columns("data_quality_metrics"):
+            return pd.DataFrame()
         return self.query(
             f"SELECT * FROM {self._table_source('data_quality_metrics')} q WHERE NOT EXISTS (SELECT 1 FROM {self._table_source('data_quality_metrics')} newer WHERE newer.dataset_name = q.dataset_name AND newer.timestamp > q.timestamp) ORDER BY timestamp DESC"
         )
@@ -256,35 +281,39 @@ class DashboardDB:
         rating = None
         sample_size = 0
 
-        products = self.query(f"SELECT COUNT(*) as cnt FROM {self._table_source('products')} AS scoped_products")
-        if not products.empty and products["cnt"].iloc[0] is not None:
-            total_products = int(products["cnt"].iloc[0])
+        if self._columns("products"):
+            products = self.query(f"SELECT COUNT(*) as cnt FROM {self._table_source('products')} AS scoped_products")
+            if not products.empty and products["cnt"].iloc[0] is not None and not pd.isna(products["cnt"].iloc[0]):
+                total_products = int(products["cnt"].iloc[0])
 
-        reviews = self.query(f"""
-            SELECT SUM(review_count) AS total_rc,
-                   SUM(CASE WHEN avg_rating BETWEEN 1 AND 5 AND COALESCE(rating_sample_size,review_count) > 0
-                            THEN COALESCE(rating_sample_size,review_count) ELSE 0 END) AS sample_size,
-                   SUM(CASE WHEN avg_rating BETWEEN 1 AND 5 AND COALESCE(rating_sample_size,review_count) > 0
-                            THEN avg_rating * COALESCE(rating_sample_size,review_count) ELSE 0 END) AS rating_sum
-            FROM {self._table_source("product_daily_stats")} AS scoped_stats
-        """)
-        if not reviews.empty and reviews["total_rc"].iloc[0] is not None:
-            total_reviews = int(reviews["total_rc"].iloc[0])
-            sample_size = int(reviews["sample_size"].iloc[0] or 0)
-            if sample_size:
-                rating = float(reviews["rating_sum"].iloc[0]) / sample_size
+        if self._columns("product_daily_stats"):
+            reviews = self.query(f"""
+                SELECT SUM(review_count) AS total_rc,
+                       SUM(CASE WHEN avg_rating BETWEEN 1 AND 5 AND COALESCE(rating_sample_size,review_count) > 0
+                                THEN COALESCE(rating_sample_size,review_count) ELSE 0 END) AS sample_size,
+                       SUM(CASE WHEN avg_rating BETWEEN 1 AND 5 AND COALESCE(rating_sample_size,review_count) > 0
+                                THEN avg_rating * COALESCE(rating_sample_size,review_count) ELSE 0 END) AS rating_sum
+                FROM {self._table_source("product_daily_stats")} AS scoped_stats
+            """)
+            if not reviews.empty and reviews["total_rc"].iloc[0] is not None and not pd.isna(reviews["total_rc"].iloc[0]):
+                total_reviews = int(reviews["total_rc"].iloc[0])
+                sample_size = int(reviews["sample_size"].iloc[0] or 0)
+                if sample_size:
+                    rating = float(reviews["rating_sum"].iloc[0]) / sample_size
 
-        brands = self.query(
-            f"SELECT COUNT(DISTINCT brand) as cnt FROM {self._table_source('brand_daily_stats')} AS scoped_brands"
-        )
-        if not brands.empty and brands["cnt"].iloc[0] is not None:
-            total_brands = int(brands["cnt"].iloc[0])
+        if self._columns("brand_daily_stats"):
+            brands = self.query(
+                f"SELECT COUNT(DISTINCT brand) as cnt FROM {self._table_source('brand_daily_stats')} AS scoped_brands"
+            )
+            if not brands.empty and brands["cnt"].iloc[0] is not None and not pd.isna(brands["cnt"].iloc[0]):
+                total_brands = int(brands["cnt"].iloc[0])
 
-        dq = self.query(
-            f"SELECT AVG(dq_score) as avg_dq FROM {self._table_source('data_quality_metrics')} AS scoped_quality"
-        )
-        if not dq.empty and dq["avg_dq"].iloc[0] is not None:
-            avg_dq = float(dq["avg_dq"].iloc[0])
+        if self._columns("data_quality_metrics"):
+            dq = self.query(
+                f"SELECT AVG(dq_score) as avg_dq FROM {self._table_source('data_quality_metrics')} AS scoped_quality"
+            )
+            if not dq.empty and dq["avg_dq"].iloc[0] is not None and not pd.isna(dq["avg_dq"].iloc[0]):
+                avg_dq = float(dq["avg_dq"].iloc[0])
 
         return {
             "total_products": total_products,

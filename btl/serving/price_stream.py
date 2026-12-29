@@ -12,6 +12,7 @@ from serving.store import ServingStore, instant
 
 GENERATION = "price-stream"
 ALERT_MAX_AGE = timedelta(hours=1)
+MAX_CLOCK_SKEW = timedelta(minutes=2)
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS price_stream_events (
@@ -75,12 +76,12 @@ def stage_observation(store, observation, checked_at, config):
     ).fetchone()
     if found is not None:
         return "duplicate" if tuple(found) == values else "identity_conflict"
-    if observed > checked_at:
+    if observed - checked_at > MAX_CLOCK_SKEW:
         return "future_timestamp"
     store.execute(
         "INSERT INTO price_stream_observations VALUES(?,?,?,?,?,?,?)", (store.dataset_id, price_id, *values)
     )
-    if day != checked_at.date() or checked_at - observed > ALERT_MAX_AGE or method == "snapshot_replay":
+    if checked_at - observed > ALERT_MAX_AGE or method == "snapshot_replay":
         return "historical_observation"
     history = store.execute(
         """SELECT substr(observed_at,1,10) AS day,AVG(price)

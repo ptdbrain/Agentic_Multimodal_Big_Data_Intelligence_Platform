@@ -38,10 +38,13 @@ class PriceAnomalyDetector:
             raise ValueError('Explicit currency conflicts with observed currency')
         curr = observed_currency or currency_symbol or 'unknown currency'
 
-        # Clean prices to numeric
+        # Clean prices to numeric and drop untimed rows when a timestamp column is present
         df = df_prices.copy()
         df[price_col] = pd.to_numeric(df[price_col], errors="coerce")
         df = df[df[price_col].gt(0) & np.isfinite(df[price_col])].dropna(subset=[price_col])
+        if timestamp_col in df.columns:
+            parsed_ts = pd.to_datetime(df[timestamp_col], utc=True, format="mixed", errors="coerce")
+            df = df.loc[parsed_ts.notna()].copy()
 
         for prod_id, group in df.groupby(product_id_col):
             group = group.reset_index(drop=True)
@@ -133,6 +136,9 @@ class PriceAnomalyDetector:
         df = df_prices.copy()
         df[price_col] = pd.to_numeric(df[price_col], errors="coerce")
         df = df[df[price_col].gt(0) & np.isfinite(df[price_col])].dropna(subset=[price_col])
+        if timestamp_col in df.columns:
+            parsed_ts = pd.to_datetime(df[timestamp_col], utc=True, format="mixed", errors="coerce")
+            df = df.loc[parsed_ts.notna()].copy()
 
         for prod_id, group in df.groupby(product_id_col):
             group = group.reset_index(drop=True)

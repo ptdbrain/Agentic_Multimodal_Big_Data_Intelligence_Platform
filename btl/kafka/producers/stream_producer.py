@@ -78,12 +78,8 @@ class StreamProducer:
         timeout_sec: float = 5.0
     ) -> Tuple[Dict[str, Any], Any]:
         """Wraps payload in canonical envelope, sends to Kafka, and checks delivery result."""
-        event_time = (
-            value.get("timestamp") or 
-            value.get("review_date") or 
-            value.get("created_at") or 
-            datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-        )
+        # Unknown observation time stays unknown; the send clock is recorded only as ingested_at.
+        event_time = value.get("timestamp") or value.get("review_date") or value.get("created_at")
         entity_key = key or value.get("product_id") or value.get("review_id") or value.get("price_id") or value.get("event_id") or value.get("id") or "entity"
         resolved_key = str(key) if key is not None else str(entity_key)
         event_id = make_event_id(event_type, source, value)
@@ -97,7 +93,7 @@ class StreamProducer:
             "event_type": event_type,
             "schema_version": "1.0",
             "source": source,
-            "event_time": str(event_time),
+            "event_time": None if event_time is None else str(event_time),
             "ingested_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "payload": value
         }

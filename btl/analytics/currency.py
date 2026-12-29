@@ -21,6 +21,8 @@ def require_single_currency(*frames):
                 observed = observed | F.col(name).isNotNull()
             frame = frame.filter(observed)
             value = F.lower(F.trim(F.col('currency').cast('string'))) if 'currency' in frame.columns else F.lit(None)
+            null_tokens = list(EntityNormalizer._NULL_CURRENCY_TOKENS)
+            value = F.when(value.isin(null_tokens), F.lit(None)).otherwise(value)
             aliases = F.create_map(*[F.lit(item) for pair in EntityNormalizer.CURRENCY_ALIASES.items() for item in pair])
             unit = F.coalesce(F.element_at(aliases, value), F.when(value.rlike('^[a-z]{3}$'), F.upper(value)))
             values = [row['unit'] for row in frame.select(unit.alias('unit')).distinct().limit(2).collect()]

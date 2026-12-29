@@ -26,8 +26,18 @@ class SearchProtocol:
         if path.startswith("/_alias/"):
             alias = path.split("/")[-1]
             return {self.aliases[alias]: {}} if alias in self.aliases else {}
+        if method == "GET" and path.endswith("/_alias"):
+            prefix = path.strip("/").split("/")[0].rstrip("*")
+            return {
+                idx: {"aliases": {a: {} for a, target in self.aliases.items() if target == idx}}
+                for idx in list(self.indices)
+                if idx.startswith(prefix)
+            }
         parts = path.strip("/").split("/")
         index = parts[0]
+        if method == "DELETE":
+            self.indices.pop(index, None)
+            return {"acknowledged": True}
         if method == "PUT":
             self.indices[index] = {}
             return {"acknowledged": True}
@@ -135,3 +145,57 @@ def test_search_query_is_dataset_bound_and_uses_stable_index_pagination(tmp_path
     assert {"term": {"__dataset_id": "tiki"}} in query["query"]["bool"]["filter"]
     with pytest.raises(ValueError):
         search_snapshot(binding, "products", "../../foreign", "g", "phone", request=request)
+
+
+def test_search_worker_cleans_failed_and_retired_indices_and_ignores_superseded_jobs(tmp_path):
+    from serving.search import SearchWorker
+    from serving.store import ServingStore
+
+    binding = setup(tmp_path)
+    protocol = SearchProtocol(fail_bulk=True)
+    worker = SearchWorker(binding, protocol.request)
+    with pytest.raises(RuntimeError):
+        worker.run_once()
+    # Failed build must delete its orphaned half-built index
+    assert protocol.indices == {}
+
+    protocol.fail_bulk = False
+    assert worker.run_once() == 2
+    assert len(protocol.indices) == 2
+
+    # Publish a new generation g2 while adding a superseded g0 job; g1 indices must be retired on swap
+    with sqlite3.connect(binding.sqlite_path) as c:
+        store = ServingStore(c, "tiki", "marketplace")
+        with c:
+            store.stage_publication("g0", "run0", "commerce")
+            store.stage_publication("g2", "run2", "commerce")
+    assert worker.run_once() == 2
+    # Only the 2 active g2 indices remain; retired g1 indices were deleted
+    assert len(protocol.indices) == 2
+
+    # Subsequent worker poll must NOT re-update already-'superseded' g0 rows
+    with sqlite3.connect(binding.sqlite_path) as c:
+        c.execute("CREATE TRIGGER forbid_superseded_rewrite BEFORE UPDATE ON search_jobs WHEN OLD.state='superseded' BEGIN SELECT RAISE(FAIL, 'superseded rewrite loop'); END;")
+    assert worker.run_once() == 0
+
+
+def test_search_worker_prunes_preexisting_unaliased_retired_indices_without_new_publication(tmp_path):
+    from serving.search import SearchWorker
+
+    binding = setup(tmp_path)
+    protocol = SearchProtocol()
+    worker = SearchWorker(binding, protocol.request)
+    assert worker.run_once() == 2
+
+    active_products = protocol.aliases["sentinel-tiki-products-read"]
+    active_reviews = protocol.aliases["sentinel-tiki-reviews-read"]
+
+    retired_products = "sentinel-tiki-products-" + "a" * 32
+    retired_reviews = "sentinel-tiki-reviews-" + "b" * 32
+    foreign_index = "sentinel-other-products-" + "c" * 32
+    protocol.indices[retired_products] = {"old": {"product_name": "stale"}}
+    protocol.indices[retired_reviews] = {}
+    protocol.indices[foreign_index] = {"other": {"product_name": "untouched"}}
+
+    assert worker.run_once() == 0
+    assert set(protocol.indices) == {active_products, active_reviews, foreign_index}

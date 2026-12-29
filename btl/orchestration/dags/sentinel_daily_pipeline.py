@@ -59,8 +59,23 @@ except ImportError:
 
 def report_run_failure(context):
     from operations.status import OperationStatus
-    with OperationStatus(mode=context.get('params',{}).get('mode',settings.runtime_mode)) as status:
-        status.fail(str(context.get('run_id')))
+    from orchestration.run_manifest import load_manifest, manifest_path, save_manifest
+    mode = context.get('params', {}).get('mode', settings.runtime_mode)
+    run_id = str(context.get('run_id') or '')
+    if run_id:
+        try:
+            settings.set_runtime_mode(mode)
+            storage.set_mode(mode)
+            m_path = manifest_path(run_id)
+            if storage.object_exists(m_path):
+                m = load_manifest(m_path)
+                if m.status == 'running':
+                    m.status = 'failed'
+                    save_manifest(m)
+        except Exception:
+            pass
+    with OperationStatus(mode=mode) as status:
+        status.fail(run_id)
 
 
 default_args = {
@@ -80,8 +95,30 @@ dag = DAG(
     catchup=False
 )
 
-from orchestration.run_manifest import RunManifest, save_manifest, load_manifest, RunLease
+from orchestration.run_manifest import (
+    RunManifest,
+    RunLease,
+    checkpoint_stage,
+    load_manifest,
+    manifest_path,
+    reference_canonical_output,
+    reference_output,
+    refresh_working_outputs,
+    save_manifest,
+)
 import uuid
+
+
+def _record_dag_stage(manifest: RunManifest, stage: str, payload: dict, extra_outputs: list | None = None) -> str:
+    stage_file = manifest_path(manifest.run_id).rsplit("/", 1)[0] + "/stages/" + stage + ".json"
+    if storage.object_exists(stage_file):
+        if storage.read_json(stage_file) != payload:
+            raise ValueError(f"Existing stage evidence differs for {stage}")
+    else:
+        storage.write_json(stage_file, payload)
+    outputs = [reference_output(stage_file)] + list(extra_outputs or [])
+    refresh_working_outputs(manifest, stage)
+    return checkpoint_stage(manifest, stage, outputs=outputs)
 
 
 def _manifest(context):
@@ -129,6 +166,7 @@ def _task_start(**context):
             path = save_manifest(manifest)
         owner=({'kind':'airflow','dag_id':context['ti'].dag_id,'dag_run_id':run_id} if context.get('ti') else local_owner())
         heartbeat(manifest,owner=owner)
+        path = _record_dag_stage(manifest, "start", {"run_id": run_id, "mode": mode})
     except Exception:
         if acquired:lease.release(run_id)
         raise
@@ -157,7 +195,14 @@ def task_collect_and_publish(**context):
     s3 = stage_3_verify_bronze(consume_result=s2, effective_mode=m.mode)
     m.batches_by_topic = s3["batches_by_topic"]
     m.required_datasets = ["products", "reviews"] + (["prices"] if s1["prices_raw"] else [])
-    return {"manifest_path": save_manifest(m)}
+    extra = [reference_canonical_output(item) for paths in m.batches_by_topic.values() for item in paths]
+    saved = _record_dag_stage(
+        m,
+        "collect_and_publish",
+        {"batches_by_topic": m.batches_by_topic, "required_datasets": m.required_datasets},
+        extra_outputs=extra,
+    )
+    return {"manifest_path": saved}
 
 
 def task_spark_batch(**context):
@@ -173,15 +218,22 @@ def task_spark_batch(**context):
     m.dq_report_ids = [f"dq:{m.run_id}:{d}" for d in m.required_datasets]
     from spark.spark_session import SparkSessionFactory
     m.silver_paths = {d: SparkSessionFactory.resolve_storage_path(d, layer="silver") for d in m.required_datasets}
-    return {"manifest_path": save_manifest(m), "dq_metrics": m.dq_metrics}
+    saved = _record_dag_stage(
+        m,
+        "spark_batch",
+        {"dq_report_ids": m.dq_report_ids, "silver_paths": m.silver_paths},
+    )
+    return {"manifest_path": saved, "dq_metrics": m.dq_metrics}
 
 
 def task_data_quality(**context):
     m = _manifest(context)
     from spark.quality.spark_dq import SparkDataQualityEvaluator
-    return SparkDataQualityEvaluator.check_dq_gate(
+    gate = SparkDataQualityEvaluator.check_dq_gate(
         m.dq_metrics, run_id=m.run_id, required_datasets=m.required_datasets,
     )
+    _record_dag_stage(m, "data_quality", {"gate_passed": True, "run_id": m.run_id})
+    return gate
 
 
 def task_gold_analytics(**context):
@@ -190,12 +242,16 @@ def task_gold_analytics(**context):
     s5 = stage_5_spark_gold_marts(dq_metrics=m.dq_metrics, run_id=m.run_id,
                                  required_datasets=m.required_datasets, source_run_id=m.run_id,
                                  df_prices=None if 'prices' in m.required_datasets else pd.DataFrame())
-    return {"marts": list(s5["marts"]), "anomalies_count": s5["anomalies_count"]}
+    payload = {"marts": list(s5["marts"]), "anomalies_count": s5["anomalies_count"]}
+    _record_dag_stage(m, "gold_analytics", payload)
+    return payload
 
 
 def task_warehouse_upsert(**context):
     m = _manifest(context)
-    return stage_6_warehouse_and_dashboard(effective_mode=m.mode)
+    res = stage_6_warehouse_and_dashboard(effective_mode=m.mode)
+    _record_dag_stage(m, "warehouse_upsert", {"synced": sorted(list((res or {}).get("synced_tables", {})))})
+    return res
 
 
 def task_finish(**context):
@@ -217,8 +273,8 @@ def task_finish(**context):
         valid=sum(int(row.get('records_valid',0)) for row in m.dq_metrics)
         quarantined=sum(int(row.get('records_quarantined',0)) for row in m.dq_metrics)
         status.finish(m.run_id,received,valid,quarantined)
-    m.status = "finished"
-    save_manifest(m)
+    m.status = "completed"
+    _record_dag_stage(m, "finish", {"run_id": m.run_id, "status": "completed"})
     lease = RunLease(m.mode)
     try:
         lease.release(m.run_id)

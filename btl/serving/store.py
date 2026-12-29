@@ -330,9 +330,10 @@ class ServingStore:
             ).fetchone()
             if previous and previous[0] and watermark and instant(watermark) < instant(previous[0]):
                 raise ValueError("Stream watermark cannot regress")
+            effective_watermark = watermark if watermark is not None else (previous[0] if previous else None)
             cursor = self.execute(
                 "UPDATE stream_deployments SET heartbeat_at=?,watermark=?,last_batch=? WHERE dataset_id=? AND generation=? AND (last_batch IS NULL OR last_batch<=?)",
-                (clock, watermark, batch, self.dataset_id, generation, batch),
+                (clock, effective_watermark, batch, self.dataset_id, generation, batch),
             )
             accepted = cursor.rowcount == 1
             if accepted:

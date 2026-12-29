@@ -8,47 +8,55 @@ from serving.lake import DatasetLake
 from serving.lineage import trace_record, trace_aggregate, MART_GRAINS
 from serving.store import ServingStore
 
-ui.setup_page("Truy vết dữ liệu", "Đối soát bản ghi và số liệu tổng hợp bằng snapshot cùng checksum đã lưu.", "lineage")
-mode = st.radio("Kiểu truy vết", ["Bản ghi", "Số liệu tổng hợp"], horizontal=True)
+ENTITY_LABELS = {"products": "Sản phẩm", "reviews": "Đánh giá", "prices": "Giá", "articles": "Bài viết"}
+MART_LABELS = {
+    "product_daily_stats": "Theo sản phẩm",
+    "brand_daily_stats": "Theo thương hiệu",
+    "category_daily_stats": "Theo ngành hàng",
+    "price_daily_stats": "Theo giá",
+    "article_daily_stats": "Theo bài viết",
+}
+ui.setup_page("Truy vết dữ liệu", "Kiểm tra một con số hay bản ghi được lấy từ đâu và có bị thay đổi không.", "lineage")
+choose = ui.card("choose")
+mode = choose.radio("Kiểu truy vết", ["Bản ghi", "Số liệu tổng hợp"], horizontal=True)
 if mode == "Bản ghi":
-    entity = st.selectbox("Loại bản ghi", ["products", "reviews", "prices", "articles"])
+    entity = choose.selectbox("Loại bản ghi", list(ENTITY_LABELS), format_func=ENTITY_LABELS.get)
 else:
-    mart = st.selectbox("Bảng tổng hợp", list(MART_GRAINS))
+    mart = choose.selectbox("Bảng tổng hợp", list(MART_GRAINS), format_func=lambda m: MART_LABELS.get(m, m))
     entity = "articles" if mart == "article_daily_stats" else "prices" if mart == "price_daily_stats" else "reviews"
 with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources:
     db = sources._db(entity) if hasattr(sources, "_db") else sources
     binding = getattr(db, "binding", None)
     if binding is None:
-        ui.empty_state("Chưa chọn dataset có registry", "Cấu hình registry để truy vết đúng bucket và schema.")
+        ui.empty_state("Chưa truy vết được nguồn này", "Quản trị viên cần khai báo nơi lưu của bộ dữ liệu trước.")
         st.stop()
     receipts = db.read_table("publication_lineage", order_by="created_at", limit=100)
     if receipts.empty:
         ui.empty_state(
-            "Chưa có receipt truy vết", "Bản ghi cũ giữ trạng thái chưa xác định; cần lần xuất dữ liệu mới có receipt."
+            "Chưa có thông tin truy vết", "Dữ liệu cũ không kèm bằng chứng nguồn gốc; cần một lần xuất dữ liệu mới."
         )
         st.stop()
-    generation = st.selectbox("Phiên xuất dữ liệu", receipts["generation"].tolist())
+    form = ui.card("form")
+    generation = form.selectbox("Phiên xuất dữ liệu", receipts["generation"].tolist())
     if mode == "Bản ghi":
-        record_id = st.text_input(
+        record_id = form.text_input(
             "Mã bản ghi chính xác",
             max_chars=500,
-            help="product_id, review_id, price_id hoặc article_id tương ứng với loại đã chọn.",
+            help="Mã sản phẩm, đánh giá và bài viết có trong tệp CSV tải từ trang tương ứng.",
         )
-        page = st.number_input("Trang đối tượng Bronze", min_value=1, value=1, step=1)
-        st.caption(
-            "Mỗi trang kiểm tra tối đa 100 đối tượng. Chỉ xác nhận bản ghi Silver khi có snapshot và liên kết sự kiện hoặc phiên bản nội dung phù hợp; dữ liệu cũ thiếu bằng chứng giữ trạng thái chưa xác định."
-        )
+        page = form.number_input("Trang tệp gốc", min_value=1, value=1, step=1)
+        form.caption("Mỗi trang kiểm tra tối đa 100 tệp gốc. Dữ liệu cũ thiếu bằng chứng sẽ được ghi là chưa xác định.")
         ready = bool(record_id.strip())
     else:
-        a, b = st.columns(2)
-        day = a.date_input("Ngày tổng hợp").isoformat()
+        a, b = form.columns(2)
+        day = a.date_input("Ngày tổng hợp", format="DD/MM/YYYY").isoformat()
         dimension = MART_GRAINS[mart][1]
-        value = b.text_input(dimension, max_chars=500)
-        page = st.number_input("Trang bản ghi đóng góp", min_value=1, value=1, step=1)
+        value = b.text_input(ui.TABLE_LABELS.get(dimension, dimension), max_chars=500)
+        page = form.number_input("Trang bản ghi đóng góp", min_value=1, value=1, step=1)
         ready = bool(value.strip())
-        with st.expander("Gợi ý grain từ SQL hiện hành"):
+        with form.expander("Xem các ngày và mã có sẵn"):
             ui.table(db.read_table(mart, order_by="date", limit=30), list(MART_GRAINS[mart]))
-    if st.button("Kiểm tra bằng chứng", disabled=not ready):
+    if form.button("Kiểm tra bằng chứng", disabled=not ready):
         try:
             store, lake = ServingStore(db._conn, binding.id, binding.source_group), DatasetLake(binding)
             if mode == "Bản ghi":
@@ -80,10 +88,10 @@ with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources
             if mode == "Bản ghi":
                 if result.get("truncated"):
                     st.info(
-                        "Còn đối tượng chưa quét. Tăng số trang để tiếp tục; kết quả không đại diện cho toàn bộ lịch sử."
+                        "Còn tệp chưa quét. Tăng số trang để tiếp tục; kết quả không đại diện cho toàn bộ lịch sử."
                     )
                 if result.get("silver_record") is not None:
-                    with st.expander("Bản ghi trong snapshot Silver"):
+                    with st.expander("Bản ghi sau khi làm sạch"):
                         st.json(json.dumps(result["silver_record"], default=str, ensure_ascii=False))
                 for row in result["records"][:100]:
                     with st.expander(f"{row['object_path']} · bản ghi {row['record_index']}"):
@@ -92,7 +100,7 @@ with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources
                 frame = pd.DataFrame(
                     [{**row, "payload": json.dumps(row["payload"], ensure_ascii=False)} for row in result["records"]]
                 )
-                with st.expander("Receipt các tầng dữ liệu"):
+                with st.expander("Bằng chứng ở từng bước xử lý"):
                     st.json(result.get("receipt", {}))
             else:
                 st.caption(
@@ -102,11 +110,10 @@ with ui.warehouse(kind="web" if entity == "articles" else "commerce") as sources
                 ui.table(frame)
                 st.json(json.dumps(result.get("checks", {}), default=str, ensure_ascii=False))
                 if result.get("unchecked_fields"):
-                    st.info("Các trường chưa đối soát bằng recipe này: " + ", ".join(result["unchecked_fields"]))
-                with st.expander("Grain, điều kiện chọn và công thức đối soát"):
+                    st.info("Các trường chưa đối soát được: " + ", ".join(result["unchecked_fields"]))
+                with st.expander("Điều kiện chọn và công thức đối soát"):
                     st.json(json.dumps(result.get("recipe", {}), default=str, ensure_ascii=False))
                     st.code(result.get("recipe_sha256", ""), language=None)
-                st.caption("Có thể dùng mã thành viên ở trên trong chế độ Bản ghi để truy tiếp từ Silver tới Bronze.")
+                st.caption("Có thể dùng mã thành viên ở trên trong chế độ Bản ghi để truy tiếp về tệp gốc.")
             if not frame.empty:
                 ui.download(frame, "bang-chung-truy-vet.csv")
-ui.footer()

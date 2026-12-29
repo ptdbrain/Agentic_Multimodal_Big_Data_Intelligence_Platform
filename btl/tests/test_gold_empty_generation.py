@@ -4,7 +4,7 @@ import pytest
 from storage.storage_manager import storage
 
 
-@pytest.mark.parametrize('engine', ['pandas', pytest.param('spark', marks=pytest.mark.spark)])
+@pytest.mark.parametrize('engine', [pytest.param('pandas', marks=pytest.mark.unit), pytest.param('spark', marks=pytest.mark.spark)])
 def test_new_generation_clears_absent_daily_marts_and_records_empty_generation(engine, request):
     products = pd.DataFrame([{'product_id':'p','brand':'A','category':'Phone','price':10.}])
     reviews = pd.DataFrame([{'review_id':'r','product_id':'p','rating':5.,'review_date':'2026-10-01'}])

@@ -62,7 +62,7 @@ def test_overview_displays_coverage_for_sparse_daily_mart():
     wh.close()
     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard/pages/1_Overview.py")).run(timeout=20)
     assert not app.exception
-    assert any("Chưa đủ độ bao phủ theo ngày" in w.value for w in app.warning)
+    assert any("đủ dữ liệu của 7 ngày gần nhất" in c.value for c in app.caption)
     coverage = next(frame.value for frame in app.dataframe if "observed_days" in frame.value)
     assert coverage["observed_days"].tolist() == [1, 1]
     assert coverage["missing_days"].tolist() == [6, 6]

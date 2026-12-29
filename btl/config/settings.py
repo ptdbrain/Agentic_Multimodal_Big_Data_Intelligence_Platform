@@ -155,6 +155,8 @@ class AnalyticsSettings:
     price_zscore_threshold: float = float(get_env("PRICE_ZSCORE_THRESHOLD", "3.0"))
     price_iqr_k: float = float(get_env("PRICE_IQR_K", "1.5"))
     price_min_data_points: int = int(get_env("PRICE_MIN_DATA_POINTS", "3"))
+    stream_history_hours: int = int(get_env("STREAM_HISTORY_HOURS", "24"))
+    stream_min_windows: int = int(get_env("STREAM_MIN_WINDOWS", "12"))
     burst_window_hours: int = int(get_env("BURST_WINDOW_HOURS", "1"))
     burst_threshold_multiplier: float = float(get_env("BURST_THRESHOLD_MULTIPLIER", "3.0"))
     burst_min_reviews: int = int(get_env("BURST_MIN_REVIEWS", "5"))
@@ -166,6 +168,9 @@ class AnalyticsSettings:
     sentiment_positive_threshold: float = float(get_env("SENTIMENT_POSITIVE_THRESHOLD", "4.0"))
     sentiment_negative_threshold: float = float(get_env("SENTIMENT_NEGATIVE_THRESHOLD", "2.0"))
     default_currency: str = get_env("DEFAULT_CURRENCY", "VND")
+    ml_anomaly_score_threshold: float = float(get_env("ML_ANOMALY_SCORE_THRESHOLD", "0.72"))
+    ml_anomaly_min_samples: int = int(get_env("ML_ANOMALY_MIN_SAMPLES", "30"))
+    ml_anomaly_n_estimators: int = int(get_env("ML_ANOMALY_N_ESTIMATORS", "100"))
 
 @dataclass
 class QualitySettings:
@@ -205,6 +210,8 @@ class CrawlerSettings:
     rate_limit_rps: float = float(get_env("CRAWLER_RATE_LIMIT_RPS", "2.0"))
     max_retries: int = int(get_env("CRAWLER_MAX_RETRIES", "3"))
     retry_backoff_sec: float = float(get_env("CRAWLER_RETRY_BACKOFF_SEC", "1.5"))
+    tiki_min_price_vnd: float = float(get_env("TIKI_MIN_PRICE_VND", "0"))
+    tiki_exclude_accessories: bool = get_env("TIKI_EXCLUDE_ACCESSORIES", "false").strip().lower() == "true"
 
 @dataclass
 class Settings:

@@ -13,6 +13,7 @@ and guarantees idempotency (re-running with identical data produces zero duplica
 """
 import sys
 import os
+import time
 import uuid
 import hashlib
 import json
@@ -206,6 +207,9 @@ def stage_1_ingest_sources(
     }
 
 
+STAGE2_IDLE_WAIT_SEC = 60.0
+
+
 def stage_2_kafka_produce_and_consume(
     products_raw: List[Dict[str, Any]],
     reviews_raw: List[Dict[str, Any]],
@@ -268,6 +272,8 @@ def stage_2_kafka_produce_and_consume(
     consume_result.update({name: [] for name in lists})
     consume_result.update(batches_by_topic={}, topic_counts={}, committed_offsets={},
                           lag_at_end=0, peak_broker_lag=0)
+    # An empty poll right after boot (group rebalance) is not the end of delivery.
+    give_up_at = time.monotonic() + STAGE2_IDLE_WAIT_SEC
     try:
         while True:
             batch = consumer.consume_batch_once(
@@ -292,10 +298,11 @@ def stage_2_kafka_produce_and_consume(
             consume_result['peak_broker_lag'] = max(
                 consume_result['peak_broker_lag'], batch.get('peak_broker_lag', 0),
             )
-            # A fetch deadline limits one poll group, not the entire delivered
-            # source batch. Continue only while making measured progress; the
-            # verification below reports missing records after an empty fetch.
-            if is_local or consume_result['records_consumed'] >= expected_sent or batch['records_consumed'] <= 0:
+            # Keep polling until everything produced arrives or the wait budget ends;
+            # the verification below reports any records still missing.
+            if is_local or consume_result['records_consumed'] >= expected_sent:
+                break
+            if batch['records_consumed'] <= 0 and time.monotonic() >= give_up_at:
                 break
     finally:
         consumer.close()
@@ -624,6 +631,26 @@ def stage_5_spark_gold_marts(
             df_prices, run_id=effective_run_id, data_quality_status=anomaly_dq_status
         )
         all_anomalies.extend(price_anoms)
+
+    try:
+        from analytics.anomaly.ml_anomaly import IsolationForestAnomalyDetector
+
+        df_prod_daily_ml = storage.read_gold_parquet("product_daily_stats")
+        df_price_daily_ml = pd.DataFrame()
+        if not df_prices.empty:
+            try:
+                df_price_daily_ml = storage.read_gold_parquet("price_daily_stats")
+            except FileNotFoundError:
+                df_price_daily_ml = pd.DataFrame()
+        ml_anoms = IsolationForestAnomalyDetector.detect_multivariate_anomalies(
+            df_prod_daily_ml,
+            df_price_daily_ml,
+            run_id=effective_run_id,
+            data_quality_status=anomaly_dq_status,
+        )
+        all_anomalies.extend(ml_anoms)
+    except FileNotFoundError:
+        pass
 
     if all_anomalies:
         for anom in all_anomalies:

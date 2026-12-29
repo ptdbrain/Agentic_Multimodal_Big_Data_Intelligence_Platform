@@ -31,3 +31,10 @@ docs/reports/backup_*/
 
 # Persistent, local verification environment (never source code).
 .runtime/
+.superpowers/
+
+# Local course lecture slides and thesis presentation working files at repository root
+/slide/
+/*.docx
+/*.pptx
+.~lock.*

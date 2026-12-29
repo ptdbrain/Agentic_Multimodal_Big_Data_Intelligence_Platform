@@ -130,7 +130,9 @@ def export_gold_to_db(
             raise ValueError('mixed source groups cannot share a warehouse snapshot')
         if not incoming.issubset({'marketplace', 'simulation', 'unverified'}):
             raise ValueError('Unsupported warehouse source group')
-        with wh.transaction():
+        from operations.backup import writer_admission
+        admission_mode = mode or ('local' if use_postgres is False else settings.runtime_mode)
+        with writer_admission(admission_mode), wh.transaction():
             # Check the source class under a database-wide export lock. Two
             # writers must not both observe an empty warehouse and mix classes.
             cursor = wh._conn.cursor()

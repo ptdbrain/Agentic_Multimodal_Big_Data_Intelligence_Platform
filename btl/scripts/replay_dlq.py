@@ -24,6 +24,28 @@ from spark.etl.normalizer import EntityNormalizer
 from storage.storage_manager import storage
 
 
+def _json_safe(value):
+    import datetime
+    import numpy as np
+
+    if isinstance(value, (pd.Timestamp, datetime.datetime, datetime.date)):
+        if pd.isna(value):
+            return None
+        if isinstance(value, pd.Timestamp):
+            ts = value.tz_localize("UTC") if value.tzinfo is None else value.tz_convert("UTC")
+            return ts.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return value.isoformat()
+    if isinstance(value, np.ndarray):
+        return [_json_safe(v) for v in value.tolist()]
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items() if not (pd.api.types.is_scalar(v) and pd.isna(v))}
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
 def _payload(item):
     # Durable DLQ -> original envelope -> business payload, or a flat Silver row.
     for _ in range(3):
@@ -33,7 +55,7 @@ def _payload(item):
             break
     if not isinstance(item,dict):
         return None
-    return {key:value for key,value in item.items()
+    return {key:_json_safe(value) for key,value in item.items()
             if not (pd.api.types.is_scalar(value) and pd.isna(value))}
 
 

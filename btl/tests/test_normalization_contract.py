@@ -5,7 +5,7 @@ import pytest
 from spark.etl.normalizer import EntityNormalizer
 
 
-@pytest.fixture(params=['pandas', pytest.param('spark', marks=pytest.mark.spark)])
+@pytest.fixture(params=[pytest.param('pandas', marks=pytest.mark.unit), pytest.param('spark', marks=pytest.mark.spark)])
 def normalize(request):
     def run(record, dataset):
         if request.param == 'pandas':

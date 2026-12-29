@@ -45,6 +45,7 @@ jobs:
       - name: Verify operational alert rules and firing/resolution matrix
         run: |
           docker run --rm --entrypoint promtool -v "$GITHUB_WORKSPACE/btl/monitoring:/monitoring:ro" prom/prometheus:v2.54.1 test rules /monitoring/alerts.test.yml
+          docker run --rm --entrypoint promtool -v "$GITHUB_WORKSPACE/btl/monitoring:/monitoring:ro" prom/prometheus:v2.54.1 check rules /monitoring/datasets-alerts.yml
 
   unit-tests:
     name: 2. Unit & Local Pipeline Tests
@@ -63,6 +64,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
@@ -158,6 +160,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends apache2-utils
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
@@ -211,7 +214,7 @@ jobs:
           KAFKA_BOOTSTRAP_SERVERS: localhost:9092
           POSTGRES_PASSWORD: sentinel_password
           SPARK_CONNECTOR_PACKAGES: org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.apache.hadoop:hadoop-aws:3.3.4
-        run: pytest tests/integration tests/test_api_live.py tests/test_kafka_checkpoint_migration.py -m "integration and not airflow and not live" -v --junitxml="$RUNNER_TEMP/sentinel-integration.xml"
+        run: pytest -m "integration and not airflow and not live" -v --junitxml="$RUNNER_TEMP/sentinel-integration.xml"
 
       - uses: actions/upload-artifact@v4
         if: always()

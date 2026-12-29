@@ -80,3 +80,86 @@ def test_keyless_replay_has_same_eligibility_in_dry_run_and_live(monkeypatch, re
     assert dry['eligible'] == live['eligible'] == live['replayed'] == expected
     assert dry['failure_reasons'] == live['failure_reasons'] == ({} if redact else {'identity_key_missing': 1})
     assert all(row['user_id'] == 'anon_redacted' for row in sent)
+
+
+def test_integration_dlq_mirrors_to_lake_and_replays_parquet_timestamps_and_arrays(monkeypatch):
+    import numpy as np
+    from kafka.dlq.dead_letter import DeadLetterQueueHandler
+
+    settings.set_runtime_mode('integration')
+    kafka_sent = []
+    lake_written = []
+
+    class FakeFuture:
+        def get(self, timeout=None):
+            return True
+
+    class FakeKafkaProducer:
+        def send(self, topic, value=None):
+            kafka_sent.append((topic, value))
+            return FakeFuture()
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+
+    handler = DeadLetterQueueHandler()
+    handler._producer = FakeKafkaProducer()
+    handler._init_attempted = True
+
+    monkeypatch.setattr(
+        storage,
+        'write_bronze_json',
+        lambda topic, records: lake_written.extend(records) or 'bronze/dead-letter/mirrored.json',
+    )
+
+    handler.send_to_dlq(
+        error_type='SCHEMA_VALIDATION_ERROR',
+        source_topic=settings.kafka.topic_reviews,
+        partition=0,
+        offset=7,
+        payload={'payload': review()},
+        errors=['bad'],
+    )
+    assert len(kafka_sent) == 1
+    assert len(lake_written) == 1, 'Integration DLQ must also mirror to bronze/dead-letter so replay_dlq can find it'
+
+    # Now switch back to test mode lake and verify Parquet rows containing pd.Timestamp + np.ndarray serialize cleanly
+    settings.set_runtime_mode('test')
+    storage.set_mode('test', base_dir=settings.storage.local_data_dir)
+    df = pd.DataFrame(
+        [
+            dict(
+                review(),
+                ingested_at=pd.Timestamp('2026-11-01T01:00:00Z'),
+                normalization_errors=np.array([], dtype=object),
+            )
+        ]
+    )
+    storage.write_parquet('silver/quarantine/reviews/typed.parquet', df)
+
+    replayed_payloads = []
+
+    class RealJsonValidatingProducer:
+        def __init__(self, *, enable_offline_buffer):
+            assert not enable_offline_buffer
+
+        def send_message(self, **kwargs):
+            # Must survive strict json.dumps without TypeError on Timestamp / ndarray
+            import json
+
+            json.dumps(kwargs['value'])
+            replayed_payloads.append(kwargs['value'])
+            return None, {'status': 'DELIVERED'}
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('scripts.replay_dlq.StreamProducer', RealJsonValidatingProducer)
+    settings.set_runtime_mode('integration')
+    res = replay_dlq_messages(dry_run=False)
+    assert res['replayed'] == 1
+    assert isinstance(replayed_payloads[0]['ingested_at'], str)
+    assert isinstance(replayed_payloads[0]['normalization_errors'], list)

@@ -56,16 +56,16 @@ def kafka_probes():
 
 
 def collect(mode=None):
-    with OperationStatus(mode=mode) as status:
+    with OperationStatus(mode=mode, read_only=True) as status:
+        live_gauges = {}
         if os.environ.get("OPS_KAFKA_PROBE", "true").lower() == "true":
-            for name, value in kafka_probes().items():
-                status.set_gauge(name, value)
+            live_gauges.update(kafka_probes())
         # This measures the configured mounted filesystem only, not MinIO free space.
         disk = os.environ.get("OPS_DISK_PATH")
         if disk:
             stats = os.statvfs(disk)
-            status.set_gauge("disk_free_ratio", stats.f_bavail / stats.f_blocks)
-        metrics = status.metrics()
+            live_gauges["disk_free_ratio"] = stats.f_bavail / stats.f_blocks
+        metrics = status.metrics(extra_gauges=live_gauges)
         source_config = os.environ.get("OPS_SOURCE_JOBS_CONFIG")
         if source_config:
             import yaml

@@ -152,14 +152,31 @@ class EntityNormalizer:
         "¥": "JPY",
     }
 
+    _NULL_CURRENCY_TOKENS = {"nan", "nat", "none", "null", "na", "<na>"}
+
+    @staticmethod
+    def _is_missing_scalar(val: Any) -> bool:
+        if val is None:
+            return True
+        if isinstance(val, float) and math.isnan(val):
+            return True
+        try:
+            import pandas as pd
+
+            if pd.api.types.is_scalar(val) and bool(pd.isna(val)):
+                return True
+        except Exception:
+            pass
+        return False
+
     @staticmethod
     def normalize_currency(raw_currency: Any, default_currency: Optional[str] = None) -> Optional[str]:
         """Normalizes currency symbols/codes (e.g. 'vnđ', '₫', '$', 'usd') to ISO 4217 codes."""
         fallback = default_currency
-        if raw_currency is None:
+        if EntityNormalizer._is_missing_scalar(raw_currency):
             return fallback
         cleaned = str(raw_currency).strip().lower()
-        if not cleaned:
+        if not cleaned or cleaned in EntityNormalizer._NULL_CURRENCY_TOKENS:
             return fallback
         if cleaned in EntityNormalizer.CURRENCY_ALIASES:
             return EntityNormalizer.CURRENCY_ALIASES[cleaned]
@@ -175,7 +192,7 @@ class EntityNormalizer:
         """
         import datetime
 
-        if raw_ts is None:
+        if EntityNormalizer._is_missing_scalar(raw_ts):
             return None
         if isinstance(raw_ts, datetime.datetime):
             dt = raw_ts
@@ -246,9 +263,10 @@ class EntityNormalizer:
         time_fields = {business_time, "ingested_at"} | (set(item) & {"created_at", "updated_at", "timestamp", "review_date"})
         for field in time_fields:
             raw = item.setdefault(f"{field}_raw", item.get(field))
-            parsed = EntityNormalizer.normalize_timestamp(raw)
+            is_missing = EntityNormalizer._is_missing_scalar(raw)
+            parsed = None if is_missing else EntityNormalizer.normalize_timestamp(raw)
             item[field] = parsed
-            if raw is not None and str(raw).strip() and parsed is None:
+            if not is_missing and str(raw).strip() and parsed is None:
                 errors.add(f"INVALID_{field.upper()}")
         item['time_available'] = item[business_time] is not None
         item['ingestion_time_available'] = item['ingested_at'] is not None

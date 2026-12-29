@@ -125,10 +125,11 @@ def verify_integration_health(require_kafka: bool = False) -> Dict[str, bool]:
     print("[Pre-Flight] All required integration services are HEALTHY.\n")
     return status
 
-if __name__ == "__main__":
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="SentinelAI Infrastructure Health Check")
-    parser.add_argument("--require-kafka", action="store_true", help="Also require Kafka to be up for exit code 0")
-    args = parser.parse_args()
+    parser.add_argument("--require-kafka", action="store_true", help="Require Kafka to be up for exit code 0")
+    parser.add_argument("--optional-kafka", action="store_true", help="Allow Kafka to be offline in local checks")
+    args = parser.parse_args(argv)
 
     print("Running SentinelAI Health Checks...")
     k_ok = check_kafka(strict=False)
@@ -137,5 +138,11 @@ if __name__ == "__main__":
     s_ok = check_spark()
     print("Done.")
 
-    if not m_ok or not p_ok or (args.require_kafka and not k_ok):
-        sys.exit(1)
+    kafka_required = args.require_kafka or (not settings.is_local_mode and not args.optional_kafka)
+    if not m_ok or not p_ok or not s_ok or (kafka_required and not k_ok):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

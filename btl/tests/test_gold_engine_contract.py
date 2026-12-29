@@ -4,7 +4,7 @@ import pytest
 from spark.etl.gold_aggregator import GoldAggregator
 
 
-@pytest.fixture(params=['pandas', pytest.param('spark', marks=pytest.mark.spark)])
+@pytest.fixture(params=[pytest.param('pandas', marks=pytest.mark.unit), pytest.param('spark', marks=pytest.mark.spark)])
 def build_marts(request):
     def build(products, reviews, prices):
         if request.param == 'pandas':

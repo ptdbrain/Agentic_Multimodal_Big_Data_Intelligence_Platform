@@ -355,10 +355,16 @@ services:
       AIRFLOW_METADATA_PYTHON: /opt/airflow-venv/bin/python
       PYSPARK_SUBMIT_ARGS: --conf spark.executor.cores=2 --conf spark.cores.max=4
         --conf spark.jars.ivy=/var/lib/sentinel/ivy --executor-memory 1g pyspark-shell
-      DASHBOARD_DATA_SCOPE: real
+      DASHBOARD_DATA_SCOPE: all
     volumes: *id002
     networks: *id003
     mem_limit: 512m
+    command:
+    - python
+    - scripts/run_dashboard.py
+    - --server.address=0.0.0.0
+    - --server.port=8502
+    - --browser.gatherUsageStats=false
     depends_on:
       postgres:
         condition: service_healthy
@@ -476,7 +482,9 @@ services:
     build: *id001
     init: false
     restart: unless-stopped
-    environment: *id005
+    environment:
+      <<: *id005
+      DASHBOARD_DATA_SCOPE: real
     volumes: *id002
     networks: *id003
     mem_limit: 128m

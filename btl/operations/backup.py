@@ -104,6 +104,17 @@ def _pg_run(component, command, extra):
         raise RuntimeError(f"{command} failed (code {result.returncode}); credentials/output withheld")
 
 
+def _validate_pg_schema_filter(component):
+    schema = component.get("schema")
+    exclude = component.get("exclude_schema")
+    for label, val in (("schema", schema), ("exclude_schema", exclude)):
+        if val is not None and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", str(val)):
+            raise ValueError(f"Invalid PostgreSQL {label} identifier")
+    if schema and exclude:
+        raise ValueError("Cannot specify both schema and exclude_schema on one component")
+    return schema, exclude
+
+
 def _pg_fingerprint(component):
     """Multiset of every table's canonical rows, independent of physical order."""
     import psycopg2
@@ -112,6 +123,7 @@ def _pg_fingerprint(component):
     version = component.get("sql_fingerprint_version", 2)
     if version not in (1, 2):
         raise ValueError("Unsupported SQL fingerprint version")
+    only_schema, exclude_schema = _validate_pg_schema_filter(component)
     result = {}
 
     def encode(value):
@@ -127,9 +139,20 @@ def _pg_fingerprint(component):
         timezone = "UTC" if version == 2 else component.get("sql_fingerprint_timezone")
         if timezone is not None:
             cursor.execute("SELECT set_config('TimeZone',%s,true)", (timezone,))
-        cursor.execute(
-            "SELECT table_schema,table_name FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2"
-        )
+        if only_schema:
+            cursor.execute(
+                "SELECT table_schema,table_name FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema=%s ORDER BY 1,2",
+                (only_schema,),
+            )
+        elif exclude_schema:
+            cursor.execute(
+                "SELECT table_schema,table_name FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema',%s) ORDER BY 1,2",
+                (exclude_schema,),
+            )
+        else:
+            cursor.execute(
+                "SELECT table_schema,table_name FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2"
+            )
         tables = cursor.fetchall()
         for schema, table in tables:
             cursor.execute(sql.SQL("SELECT * FROM {}.{}").format(sql.Identifier(schema), sql.Identifier(table)))
@@ -176,7 +199,13 @@ def _identity(component):
         return {"path": str(Path(component["path"]).resolve())}
     if kind == "postgres":
         values = _pg(component)
-        return {key: values[key] for key in ("host", "port", "dbname")}
+        only_schema, exclude_schema = _validate_pg_schema_filter(component)
+        ident = {key: values[key] for key in ("host", "port", "dbname")}
+        if only_schema:
+            ident["schema"] = only_schema
+        if exclude_schema:
+            ident["exclude_schema"] = exclude_schema
+        return ident
     if kind == "minio":
         return {
             "endpoint": os.environ.get(component.get("env_prefix", "MINIO_") + "ENDPOINT"),
@@ -316,39 +345,42 @@ def create_backup(target, components, guard=None, inventory=None):
         identifier = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
         stage = target / (".incomplete-" + identifier)
         stage.mkdir(mode=0o700)
-        rows = []
-        for component in components:
-            destination = stage / "payload" / component["name"]
-            kind = component["kind"]
-            if kind == "directory":
-                _copy_directory(component["path"], destination)
-            else:
-                destination.mkdir(parents=True)
-                if kind == "postgres":
-                    _pg_run(
-                        component,
-                        "pg_dump",
-                        ["--format=custom", "--no-owner", "--no-acl", "--file", str(destination / "database.dump")],
-                    )
-                elif kind == "minio":
-                    client = _minio(component)
-                    for obj in client.list_objects(component["bucket"], recursive=True):
-                        path = _safe(destination, obj.object_name)
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        client.fget_object(component["bucket"], obj.object_name, str(path))
+        try:
+            rows = []
+            for component in components:
+                destination = stage / "payload" / component["name"]
+                kind = component["kind"]
+                if kind == "directory":
+                    _copy_directory(component["path"], destination)
                 else:
-                    raise ValueError("Unknown component kind")
-            fingerprint = _pg_fingerprint(dict(component, sql_fingerprint_version=2)) if kind == "postgres" else None
-            files = [
-                {"path": str(path.relative_to(stage).as_posix()), "size": path.stat().st_size, "sha256": _hash(path)}
-                for path in sorted(destination.rglob("*"))
-                if path.is_file()
-            ]
-            directories = [
-                str(path.relative_to(stage).as_posix()) for path in sorted(destination.rglob("*")) if path.is_dir()
-            ]
-            rows.append(
-                {
+                    destination.mkdir(parents=True)
+                    if kind == "postgres":
+                        only_schema, exclude_schema = _validate_pg_schema_filter(component)
+                        dump_args = ["--format=custom", "--no-owner", "--no-acl"]
+                        if only_schema:
+                            dump_args.extend(["--schema", only_schema])
+                        if exclude_schema:
+                            dump_args.extend(["--exclude-schema", exclude_schema])
+                        dump_args.extend(["--file", str(destination / "database.dump")])
+                        _pg_run(component, "pg_dump", dump_args)
+                    elif kind == "minio":
+                        client = _minio(component)
+                        for obj in client.list_objects(component["bucket"], recursive=True):
+                            path = _safe(destination, obj.object_name)
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            client.fget_object(component["bucket"], obj.object_name, str(path))
+                    else:
+                        raise ValueError("Unknown component kind")
+                fingerprint = _pg_fingerprint(dict(component, sql_fingerprint_version=2)) if kind == "postgres" else None
+                files = [
+                    {"path": str(path.relative_to(stage).as_posix()), "size": path.stat().st_size, "sha256": _hash(path)}
+                    for path in sorted(destination.rglob("*"))
+                    if path.is_file()
+                ]
+                directories = [
+                    str(path.relative_to(stage).as_posix()) for path in sorted(destination.rglob("*")) if path.is_dir()
+                ]
+                row_entry = {
                     "name": component["name"],
                     "kind": kind,
                     "role": component["role"],
@@ -358,24 +390,31 @@ def create_backup(target, components, guard=None, inventory=None):
                     "files": files,
                     "directories": directories,
                 }
-            )
-        manifest = {
-            "schema_version": 1,
-            "status": "complete",
-            "backup_id": identifier,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "snapshot_at": snapshot_at,
-            "components": rows,
-            "inventory": inventory or {},
-            "quiescence": state,
-            "duration_seconds": time.monotonic() - started,
-            "disaster_recovery_certified": False,
-        }
-        _json(stage / "manifest.json", manifest)
-        verify_backup(stage)
-        final = target / ("backup-" + identifier)
-        stage.rename(final)
-        return final
+                if kind == "postgres":
+                    for k in ("schema", "exclude_schema"):
+                        if component.get(k):
+                            row_entry[k] = component[k]
+                rows.append(row_entry)
+            manifest = {
+                "schema_version": 1,
+                "status": "complete",
+                "backup_id": identifier,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "snapshot_at": snapshot_at,
+                "components": rows,
+                "inventory": inventory or {},
+                "quiescence": state,
+                "duration_seconds": time.monotonic() - started,
+                "disaster_recovery_certified": False,
+            }
+            _json(stage / "manifest.json", manifest)
+            verify_backup(stage)
+            final = target / ("backup-" + identifier)
+            stage.rename(final)
+            return final
+        except BaseException:
+            shutil.rmtree(stage, ignore_errors=True)
+            raise
 
 
 def verify_backup(backup):
@@ -440,11 +479,27 @@ def _check_target(component, target):
     elif kind == "postgres":
         import psycopg2
 
+        merged = dict(target)
+        for k in ("schema", "exclude_schema"):
+            if component.get(k) and k not in merged:
+                merged[k] = component[k]
+        only_schema, exclude_schema = _validate_pg_schema_filter(merged)
         with psycopg2.connect(**_pg(target)) as connection:
             cursor = connection.cursor()
-            cursor.execute(
-                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')"
-            )
+            if only_schema:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = %s",
+                    (only_schema,),
+                )
+            elif exclude_schema:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema',%s)",
+                    (exclude_schema,),
+                )
+            else:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema')"
+                )
             if cursor.fetchone()[0]:
                 raise ValueError("Restore database must be empty")
     elif kind == "minio":
@@ -465,7 +520,12 @@ def restore_plan(backup, targets):
     sources = [row["source"] for row in manifest["components"]]
     for row in manifest["components"]:
         name = row["name"]
-        identity = _identity(dict(targets[name], kind=row["kind"]))
+        target_with_scope = dict(targets[name], kind=row["kind"])
+        if row["kind"] == "postgres":
+            for k in ("schema", "exclude_schema"):
+                if row.get(k) and k not in target_with_scope:
+                    target_with_scope[k] = row[k]
+        identity = _identity(target_with_scope)
         if identity in sources:
             raise ValueError("Restore cannot replace a source namespace")
         if identity in target_identities.values():
@@ -560,6 +620,9 @@ def restore_verify(backup, targets):
                     raise ValueError("Restored object checksum mismatch")
         else:
             fingerprint_target = dict(target, sql_fingerprint_version=component.get("sql_fingerprint_version", 1))
+            for k in ("schema", "exclude_schema"):
+                if component.get(k) and k not in fingerprint_target:
+                    fingerprint_target[k] = component[k]
             if _pg_fingerprint(fingerprint_target) != component.get("sql_fingerprint"):
                 raise ValueError("Restored PostgreSQL business fingerprint mismatch")
     return {"verified": True, "backup_id": manifest["backup_id"], "components": len(manifest["components"])}

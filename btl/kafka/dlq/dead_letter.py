@@ -62,41 +62,56 @@ class DeadLetterQueueHandler:
         if self.simulate_failure:
             raise RuntimeError(f"DLQ delivery failed: simulated storage failure for {source_topic}[{partition}]@{offset}")
 
+        import base64
+
+        safe_payload = (
+            {"raw_bytes_b64": base64.b64encode(bytes(payload)).decode("ascii")}
+            if isinstance(payload, (bytes, bytearray, memoryview))
+            else payload
+        )
+
         dlq_record = {
             "error_type": error_type,
             "source_topic": source_topic,
             "partition": int(partition),
             "offset": int(offset),
-            "payload": payload,
+            "payload": safe_payload,
             "errors": errors,
             "timestamp": timestamp or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
 
-        self.audit_records.append(dlq_record)
-        persisted = False
+        kafka_persisted = False
+        storage_persisted = False
         kafka_err = None
+        storage_err = None
 
         # 1. Attempt delivery to real Kafka 'dead-letter' topic (only in integration/production modes)
         if self.producer and not settings.is_local_mode:
             try:
                 future = self.producer.send(self.topic, value=dlq_record)
                 future.get(timeout=1.5)
-                persisted = True
+                kafka_persisted = True
             except Exception as e:
                 kafka_err = e
-                print(f"[DLQ Warning] Kafka DLQ send failed ({e}), falling back to durable Bronze storage.")
+                self.close()
+                self._init_attempted = False
+                print(f"[DLQ Warning] Kafka DLQ send failed ({e}), relying on durable Bronze storage.")
 
-        # 2. Durable fallback: persist to Data Lake storage (MinIO or explicit Local)
-        if not persisted:
-            try:
-                from storage.storage_manager import storage
-                storage.write_bronze_json(self.topic, [dlq_record])
-                persisted = True
-            except Exception as storage_err:
-                # 3. Fail-loud: strictly refuse to ignore DLQ failure
+        # 2. Always mirror durably to Data Lake storage (MinIO or explicit Local) so scripts/replay_dlq.py can inspect & replay
+        try:
+            from storage.storage_manager import storage
+            storage.write_bronze_json(self.topic, [dlq_record])
+            storage_persisted = True
+        except Exception as err:
+            storage_err = err
+            if not kafka_persisted:
                 err_detail = f"Kafka error: {kafka_err}; Storage error: {storage_err}"
-                raise RuntimeError(f"CRITICAL: Failed to durably store DLQ record ({err_detail}). Cannot drop error!")
+                raise RuntimeError(f"CRITICAL: Failed to durably store DLQ record ({err_detail}). Cannot drop error!") from err
+            print(f"[DLQ Warning] Kafka DLQ succeeded but lake mirror failed ({storage_err}).")
 
+        self.audit_records.append(dlq_record)
+        if len(self.audit_records) > 10000:
+            del self.audit_records[:-10000]
         return dlq_record
 
     def flush(self):
@@ -106,8 +121,19 @@ class DeadLetterQueueHandler:
             except Exception:
                 pass
 
+    def close(self):
+        if self._producer is not None:
+            try:
+                self._producer.close()
+            except Exception:
+                pass
+            self._producer = None
+
     def clear(self):
         self.audit_records.clear()
+        self.simulate_failure = False
+        self.close()
+        self._init_attempted = False
 
 
 DLQHandler = DeadLetterQueueHandler

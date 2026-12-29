@@ -192,6 +192,10 @@ class DashboardSources:
         result.attrs.update(dataset_id=db.binding.id, data_source=db.get_active_source_label())
         return result
 
+    def count_table(self, table: str) -> int:
+        db = self._db(table)
+        return 0 if db is None else db.count_table(table)
+
     def publication_metadata(self) -> list[dict[str, object]]:
         records = []
         for table in ("products", "articles"):

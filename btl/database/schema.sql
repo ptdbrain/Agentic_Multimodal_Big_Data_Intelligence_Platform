@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS anomaly_events (
     entity_type VARCHAR(50) NOT NULL,
     entity_id VARCHAR(100) NOT NULL,
     anomaly_type VARCHAR(50) NOT NULL,
-    score NUMERIC(5, 2) NOT NULL,
+    score DOUBLE PRECISION NOT NULL,
     timestamp TIMESTAMP NOT NULL,
     description TEXT,
     run_id VARCHAR(100),

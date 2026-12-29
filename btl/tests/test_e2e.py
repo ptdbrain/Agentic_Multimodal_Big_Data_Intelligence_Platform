@@ -661,7 +661,7 @@ def test_pii_anonymization_and_user_id_hashing_at_ingest():
                  "crawler_max_products":3, "crawler_reviews_per_product":5}, "simulation", 3, 15),
 ])
 def test_e2e_pipeline_with_crawler_and_public_dataset(
-    source_type, options, expected_group, product_count, review_count
+    source_type, options, expected_group, product_count, review_count, monkeypatch
 ):
     """Local six-stage compatibility, each source class in its own fixture namespace.
 
@@ -670,6 +670,9 @@ def test_e2e_pipeline_with_crawler_and_public_dataset(
     """
     from ingestion.privacy import is_anonymized_user_id
 
+    # CI points these at its own acceptance files, which would replace the bundled public dataset
+    for name in ("SOURCE_PRODUCTS_PATH", "SOURCE_REVIEWS_PATH", "SOURCE_PRICES_PATH"):
+        monkeypatch.delenv(name, raising=False)
     assert run_end_to_end(mode="local", source_type=source_type, **options) is True
     products = storage.read_silver_parquet("products")
     reviews = storage.read_silver_parquet("reviews")

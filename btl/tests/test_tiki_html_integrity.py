@@ -89,3 +89,26 @@ def test_tiki_current_seller_must_match_product_and_observed_price(offer_id, off
     html = (f'<script type="application/ld+json">{json.dumps(product)}</script>'
             f'<script id="__NEXT_DATA__" type="application/json">{json.dumps({"props": {"product": detail}})}</script>')
     assert extract_page_fields(html, "https://tiki.vn/phone-p123.html")["seller"] == expected
+
+
+def test_tiki_crawler_filters_low_price_accessories_when_configured(monkeypatch):
+    from ingestion.crawler.tiki import TikiCrawler
+
+    sample = [
+        {"id": 1, "name": "Ốp lưng silicon cho iPhone 15", "price": 39000, "currency": "VND", "brand": "OEM", "category": "Phụ kiện điện thoại", "product_url": "https://tiki.vn/op-p1.html"},
+        {"id": 2, "name": "Kính cường lực iPhone 15 Pro", "price": 120000, "currency": "VND", "brand": "Nillkin", "category": "Miếng dán màn hình", "product_url": "https://tiki.vn/kinh-p2.html"},
+        {"id": 3, "name": "Apple iPhone 15 128GB Chính hãng", "price": 19990000, "currency": "VND", "brand": "Apple", "category": "Điện thoại Smartphone", "product_url": "https://tiki.vn/iphone-p3.html"},
+    ]
+
+    # Default crawler preserves all observed items unchanged
+    default_crawler = TikiCrawler(use_polite_scraper=False)
+    monkeypatch.setattr(default_crawler, "search_products", lambda query, limit=10, page=1: list(sample))
+    res_default = default_crawler.crawl_category("iphone", max_products=10, reviews_per_product=0, enforce_pre_spark_validation=False)
+    assert [p["product_id"] for p in res_default["products"]] == ["tiki_1", "tiki_2", "tiki_3"]
+
+    # Configured min_price / exclude_accessories filters out 39k-120k accessory noise on primary device queries
+    filtered_crawler = TikiCrawler(use_polite_scraper=False, min_price=1_000_000, exclude_accessories=True)
+    monkeypatch.setattr(filtered_crawler, "search_products", lambda query, limit=10, page=1: list(sample))
+    res_filtered = filtered_crawler.crawl_category("iphone", max_products=10, reviews_per_product=0, enforce_pre_spark_validation=False)
+    assert [p["product_id"] for p in res_filtered["products"]] == ["tiki_3"]
+    assert [pr["product_id"] for pr in res_filtered["prices"]] == ["tiki_3"]
