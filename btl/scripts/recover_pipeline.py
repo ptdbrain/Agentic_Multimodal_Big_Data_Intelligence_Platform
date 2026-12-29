@@ -24,6 +24,13 @@ def main(argv=None):
         action="store_true",
         help="Query actual configured Airflow metadata backend for stopped evidence",
     )
+    parser.add_argument(
+        "--retired-host",
+        action="append",
+        default=[],
+        dest="retired_hosts",
+        help="Explicitly declare a replaced Airflow container hostname retired after scheduler DB terminal verification",
+    )
     parser.add_argument("--executor", choices=["commerce-dag"], default="commerce-dag")
     args = parser.parse_args(argv)
     from config.settings import settings
@@ -40,7 +47,13 @@ def main(argv=None):
     elif args.action == "plan-recovery":
         if not args.manifest or not args.output:
             parser.error("plan-recovery requires --manifest and --output")
-        result = plan_recovery(args.manifest, args.output, action=args.recovery_action, airflow_adapter=adapter)
+        result = plan_recovery(
+            args.manifest,
+            args.output,
+            action=args.recovery_action,
+            airflow_adapter=adapter,
+            retired_hosts=args.retired_hosts,
+        )
     else:
         if not args.plan or not args.plan_hash:
             parser.error("resume/abort requires --plan and --plan-hash")
@@ -52,7 +65,13 @@ def main(argv=None):
             from orchestration.dags.sentinel_daily_pipeline import recovery_stage_executor
 
             executor = recovery_stage_executor
-        result = apply_recovery(args.plan, args.plan_hash, executor=executor, airflow_adapter=adapter)
+        result = apply_recovery(
+            args.plan,
+            args.plan_hash,
+            executor=executor,
+            airflow_adapter=adapter,
+            retired_hosts=args.retired_hosts,
+        )
     print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
 

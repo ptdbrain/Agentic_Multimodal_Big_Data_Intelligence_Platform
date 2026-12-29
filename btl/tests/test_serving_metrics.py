@@ -112,3 +112,56 @@ def test_source_capture_failure_before_sql_publication_is_visible_and_recovery_u
     mismatched = copy.deepcopy(config)
     mismatched["jobs"][0]["target"]["bucket"] = "different-dataset"
     assert collect_source_state(binding, mismatched)["source_state_up"] == 0
+
+
+def test_unscheduled_static_datasets_emit_scheduled_zero_without_false_source_journal_failure(tmp_path):
+    from pathlib import Path
+    import yaml
+    from monitoring.serving_exporter import collect_source_state, generate_metrics
+    from orchestration.source_jobs import validate_config
+    from serving.registry import DatasetRegistry
+    from tests.test_serving_registry import registry_file
+
+    registry = DatasetRegistry.load(registry_file(tmp_path))
+    tiki = registry.datasets["tiki"]
+    static_sim = registry.datasets["simulation"]
+    config = validate_config(
+        {
+            "version": 1,
+            "root": str(tmp_path / "jobs"),
+            "jobs": [
+                {
+                    "id": "tiki",
+                    "adapter": "tiki",
+                    "source_group": "marketplace",
+                    "namespace": "tiki",
+                    "owner": "airflow",
+                    "schedule": "0 9 * * *",
+                    "minimum_records": 1,
+                    "target": {"bucket": tiki.bucket, "postgres_schema": tiki.schema},
+                }
+            ],
+        }
+    )
+
+    static_state = collect_source_state(static_sim, config)
+    assert static_state["scheduled"] == 0
+    assert static_state["source_state_up"] is None
+
+    scheduled_state = collect_source_state(tiki, config)
+    assert scheduled_state["scheduled"] == 1
+    assert scheduled_state["source_state_up"] == 1
+
+    corrupt_state = collect_source_state(static_sim, {"version": 999})
+    assert corrupt_state["source_state_up"] == 0
+
+    metrics = generate_metrics(registry, config).decode()
+    assert 'sentinel_dataset_scheduled{dataset_id="simulation",source_group="simulation"} 0.0' in metrics
+    assert 'sentinel_dataset_source_state_up{dataset_id="simulation"' not in metrics
+    assert 'sentinel_dataset_scheduled{dataset_id="tiki",source_group="marketplace"} 1.0' in metrics
+    assert 'sentinel_dataset_source_state_up{dataset_id="tiki",source_group="marketplace"} 1.0' in metrics
+
+    rules_path = Path(__file__).resolve().parents[1] / "monitoring/datasets-alerts.yml"
+    rules = yaml.safe_load(rules_path.read_text())["groups"][0]["rules"]
+    stale_rule = next(r for r in rules if r["alert"] == "SentinelDatasetPublicationStale")
+    assert "sentinel_dataset_scheduled" in stale_rule["expr"]

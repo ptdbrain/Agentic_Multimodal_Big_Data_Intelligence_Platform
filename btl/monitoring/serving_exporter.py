@@ -78,6 +78,7 @@ def collect_binding(binding) -> dict:
 
 
 SOURCE_FIELDS = (
+    "scheduled",
     "source_state_up",
     "source_last_failure_timestamp_seconds",
     "source_last_processed_timestamp_seconds",
@@ -95,7 +96,12 @@ def collect_source_state(binding, config: dict, *, max_runs: int = 1000) -> dict
         from orchestration.source_jobs import validate_config
 
         config = validate_config(config)
-        job = next(item for item in config["jobs"] if item["id"] == binding.id)
+        job = next((item for item in config["jobs"] if item["id"] == binding.id), None)
+        if job is None:
+            result["scheduled"] = 0
+            result["source_state_up"] = None
+            return result
+        result["scheduled"] = 1
         if (
             job["source_group"] != binding.source_group
             or job["target"]["bucket"] != binding.bucket

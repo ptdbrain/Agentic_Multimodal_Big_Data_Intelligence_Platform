@@ -79,7 +79,16 @@ class AirflowMetadataAdapter:
         return verify_terminal_run(owner)
 
 
-def _stopped(owner, airflow_adapter=None):
+def _normalize_retired_hosts(retired_hosts):
+    current = socket.gethostname()
+    normalized = {str(host).strip() for host in (retired_hosts or ()) if str(host).strip()}
+    if current in normalized:
+        raise ValueError("Current host cannot be declared retired; inspect local PIDs directly")
+    return normalized
+
+
+def _stopped(owner, airflow_adapter=None, retired_hosts=None):
+    retired = _normalize_retired_hosts(retired_hosts)
     if owner.get("kind") == "local":
         pids = owner.get("pids")
         if owner.get("hostname") != socket.gethostname() or not isinstance(pids, list) or not pids:
@@ -100,7 +109,20 @@ def _stopped(owner, airflow_adapter=None):
             raise ValueError("Airflow owner requires explicit metadata backend adapter")
         evidence = airflow_adapter.verify_stopped(owner)
         if owner.get("pids"):
-            evidence["worker_processes"] = _stopped(dict(owner, kind="local"))
+            recorded_host = owner.get("hostname")
+            if (
+                isinstance(recorded_host, str)
+                and recorded_host
+                and recorded_host != socket.gethostname()
+                and recorded_host in retired
+            ):
+                evidence["worker_processes"] = {
+                    "kind": "retired_container_host",
+                    "retired_hostname": recorded_host,
+                     "recorded_pids": list(owner["pids"]),
+                }
+            else:
+                evidence["worker_processes"] = _stopped(dict(owner, kind="local"))
         return evidence
     raise ValueError("Recorded owner evidence is required; stopped self-attestation is unsupported")
 
@@ -157,7 +179,7 @@ def inspect_run(manifest_path):
     }
 
 
-def plan_recovery(manifest_path, output, action="resume", airflow_adapter=None):
+def plan_recovery(manifest_path, output, action="resume", airflow_adapter=None, retired_hosts=None):
     if action not in {"resume", "abort"}:
         raise ValueError("Recovery action must be resume or abort")
     from operations.backup import _admission
@@ -167,7 +189,7 @@ def plan_recovery(manifest_path, output, action="resume", airflow_adapter=None):
     with _admission(manifest.mode, exclusive=True) as warehouse:
         manifest = load_manifest(manifest_path)
         _assert_lease(warehouse, manifest.run_id)
-        evidence = _stopped(manifest.owner, airflow_adapter)
+        evidence = _stopped(manifest.owner, airflow_adapter, retired_hosts=retired_hosts)
         completed = _verify_outputs(manifest)
         if manifest.status in {"completed", "aborted"}:
             raise ValueError("Terminal manifest cannot be recovered")
@@ -195,7 +217,7 @@ def plan_recovery(manifest_path, output, action="resume", airflow_adapter=None):
         return plan
 
 
-def apply_recovery(plan_path, expected_hash, executor=None, airflow_adapter=None):
+def apply_recovery(plan_path, expected_hash, executor=None, airflow_adapter=None, retired_hosts=None):
     """Apply one next stage with a stable operation ID, or abort under the fence.
 
     A resume executor returns actual output references. It must make its writes
@@ -227,11 +249,12 @@ def apply_recovery(plan_path, expected_hash, executor=None, airflow_adapter=None
         if previous is None and _digest(asdict(manifest)) != plan["manifest_hash"]:
             raise ValueError("Recovery manifest changed after planning")
         _assert_lease(warehouse, manifest.run_id)
-        evidence = _stopped(manifest.owner, airflow_adapter)
-        if manifest.owner.get("kind") == "airflow" and evidence.get("metadata_backend") != plan["stopped_evidence"].get(
-            "metadata_backend"
-        ):
-            raise ValueError("Airflow metadata backend differs from pinned plan")
+        evidence = _stopped(manifest.owner, airflow_adapter, retired_hosts=retired_hosts)
+        if manifest.owner.get("kind") == "airflow":
+            if evidence.get("metadata_backend") != plan["stopped_evidence"].get("metadata_backend"):
+                raise ValueError("Airflow metadata backend differs from pinned plan")
+            if evidence.get("worker_processes") != plan["stopped_evidence"].get("worker_processes"):
+                raise ValueError("Airflow worker process evidence differs from pinned plan")
         _verify_outputs(manifest)
         if plan["action"] == "abort":
             result = {"status": "aborted", "run_id": manifest.run_id, "operation_id": plan["operation_id"]}

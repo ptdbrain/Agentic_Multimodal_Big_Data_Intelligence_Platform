@@ -26,6 +26,13 @@ class SearchProtocol:
         if path.startswith("/_alias/"):
             alias = path.split("/")[-1]
             return {self.aliases[alias]: {}} if alias in self.aliases else {}
+        if method == "GET" and path.endswith("/_alias"):
+            prefix = path.strip("/").split("/")[0].rstrip("*")
+            return {
+                idx: {"aliases": {a: {} for a, target in self.aliases.items() if target == idx}}
+                for idx in list(self.indices)
+                if idx.startswith(prefix)
+            }
         parts = path.strip("/").split("/")
         index = parts[0]
         if method == "DELETE":
@@ -170,3 +177,25 @@ def test_search_worker_cleans_failed_and_retired_indices_and_ignores_superseded_
     with sqlite3.connect(binding.sqlite_path) as c:
         c.execute("CREATE TRIGGER forbid_superseded_rewrite BEFORE UPDATE ON search_jobs WHEN OLD.state='superseded' BEGIN SELECT RAISE(FAIL, 'superseded rewrite loop'); END;")
     assert worker.run_once() == 0
+
+
+def test_search_worker_prunes_preexisting_unaliased_retired_indices_without_new_publication(tmp_path):
+    from serving.search import SearchWorker
+
+    binding = setup(tmp_path)
+    protocol = SearchProtocol()
+    worker = SearchWorker(binding, protocol.request)
+    assert worker.run_once() == 2
+
+    active_products = protocol.aliases["sentinel-tiki-products-read"]
+    active_reviews = protocol.aliases["sentinel-tiki-reviews-read"]
+
+    retired_products = "sentinel-tiki-products-" + "a" * 32
+    retired_reviews = "sentinel-tiki-reviews-" + "b" * 32
+    foreign_index = "sentinel-other-products-" + "c" * 32
+    protocol.indices[retired_products] = {"old": {"product_name": "stale"}}
+    protocol.indices[retired_reviews] = {}
+    protocol.indices[foreign_index] = {"other": {"product_name": "untouched"}}
+
+    assert worker.run_once() == 0
+    assert set(protocol.indices) == {active_products, active_reviews, foreign_index}

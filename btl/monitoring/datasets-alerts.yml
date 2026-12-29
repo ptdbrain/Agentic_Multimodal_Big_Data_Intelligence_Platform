@@ -27,7 +27,8 @@ groups:
         schedules and source ownership
       runbook: docs/non-ai-completion.md
   - alert: SentinelDatasetPublicationStale
-    expr: time() - sentinel_dataset_publication_timestamp_seconds > 93600
+    expr: (time() - sentinel_dataset_publication_timestamp_seconds > 93600) unless
+      on(dataset_id, source_group) (sentinel_dataset_scheduled == 0)
     for: 5m
     labels:
       severity: warning
