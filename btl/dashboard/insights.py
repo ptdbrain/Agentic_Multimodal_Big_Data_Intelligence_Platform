@@ -1,25 +1,16 @@
-"""Reads what the Spark job `spark.analytics.shopping_insights` prepared: replayed advice, account rings, review pieces."""
+"""Reads what the Spark job `spark.analytics.shopping_insights` prepared: what the price advice said on past days."""
 
 import os
-import re
 from contextlib import closing
 from html import escape
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
-from dashboard import advice, ui
-from dashboard.experience import search_text
+from dashboard import ui
 
 SCHEMA = "shopping_insights"
 SOURCES = {"all": "Tất cả", "marketplace": "Dữ liệu thật", "simulation": "Mô phỏng"}
-# Words of a question that say nothing about what is being asked
-FILLER = set(
-    "co khong ko k duoc hay la gi the nao nhu sao cho cua va thi ma nay do kia may san pham dung nguoi mua nhieu it "
-    "lam bao toi minh ban hoi ve voi tren trong khi nen can on tot xau rat qua hon con cai chiec loai hang van da se "
-    "dang neu tu den mot hai ba ngay ca biet khen che".split()
-)
 
 
 def _connect():
@@ -80,16 +71,6 @@ def open_page(*names):
     return [_table(name, known["computed_at"].max()) for name in names]
 
 
-def ring_notice(dataset_id, product_id):
-    """How the suspicious accounts changed this product's stars, or None."""
-    known = runs()
-    if known.empty:
-        return None
-    rows = _table("ring_products", known["computed_at"].max())
-    rows = rows.loc[rows["product_id"].eq(product_id) & rows["dataset_id"].eq(dataset_id)]
-    return None if rows.empty else rows.sort_values("ring_reviews", ascending=False).iloc[0]
-
-
 def source_filter(frame, key):
     """Real and simulated rows together by default; one click shows either alone."""
     choice = st.segmented_control(
@@ -123,26 +104,3 @@ def scores(history):
             }
         )
     return pd.DataFrame(rows).set_index("verdict")
-
-
-def answer(parts, question):
-    """(aspects asked about, matching pieces best first). Counts nothing that the reviews do not say."""
-    aspects = advice.aspects_in(question)
-    words = {w for w in re.findall(r"\w+", search_text(question)) if w not in FILLER and len(w) > 1}
-    if aspects:
-        pattern = "|".join(re.escape(aspect) for aspect in aspects)
-        found = parts.loc[parts["aspects"].fillna("").str.split("|").map(lambda own: any(a in own for a in aspects))]
-        words -= set(re.findall(r"\w+", search_text(pattern)))
-    elif words:
-        found = parts
-    else:
-        return [], parts.iloc[:0]
-    pieces = found["part"].map(lambda text: set(re.findall(r"\w+", search_text(text))))
-    # A rare word tells more about the question than a common one
-    weight = {w: np.log(len(found) / n) + 0.1 for w in words if (n := pieces.map(lambda own, w=w: w in own).sum())}
-    score = pieces.map(lambda own: sum(value for w, value in weight.items() if w in own))
-    found = found.assign(score=score.astype(float))
-    if not aspects:
-        # Without a known topic every word that carries meaning has to be there
-        found = found.loc[pieces.map(lambda own: bool(weight) and words <= own)]
-    return aspects, found.sort_values(["score", "day"], ascending=False)

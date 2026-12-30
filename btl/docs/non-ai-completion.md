@@ -1,6 +1,6 @@
 # Hoàn thiện hệ thống không dùng AI
 
-> **Cập nhật đóng hồ sơ Giai đoạn 1 (28/12/2026):** Toàn bộ bản vá rà soát hệ thống cuối kỳ (`929 unit` + `121 spark` = `1.050` kiểm thử local/JVM đạt 100%, `0` kiểm thử thiếu marker) và tổng kết chiến dịch vận hành 633 giờ (`20/11 – 16/12/2026`: 24/24 chu kỳ Web, 18 chu kỳ Tiki, 8 chu kỳ Simulation, 1.033.036 giao dịch Online Retail II và kịch bản đa danh mục `learning_sim2`) đã được chốt tại [Báo cáo đóng nghiệm thu Giai đoạn 1](reports/phase1_final_closeout_2026-12-28.md).
+> **Cập nhật đóng hồ sơ Giai đoạn 1 (28/12/2026):** Toàn bộ bản vá rà soát hệ thống cuối kỳ (`929 unit` + `121 spark` = `1.050` kiểm thử local/JVM đạt 100%, `0` kiểm thử thiếu marker) và tổng kết chiến dịch vận hành 633 giờ (`20/11 – 16/12/2026`: 24/24 chu kỳ Web, 18 chu kỳ Tiki, 8 chu kỳ Simulation và kịch bản đa danh mục `learning_sim2`) đã được chốt tại [Báo cáo đóng nghiệm thu Giai đoạn 1](reports/phase1_final_closeout_2026-12-28.md).
 
 Docker Airflow đã nhận lịch Tiki, web và giả lập lúc **11:14:49 ngày 20/11/2026** (giờ Việt Nam). Scheduler native đã dừng. Ba lịch tiếp theo lần lượt là 09:00, 10:00 và 11:00 ngày 21/11. Mỗi lịch cần ba lần chạy thực tế có biên nhận xác minh. [Bằng chứng chuyển đổi](reports/nonai_live_cutover_2026-11-20.json)
 

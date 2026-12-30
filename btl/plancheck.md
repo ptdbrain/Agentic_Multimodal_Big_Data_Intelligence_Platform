@@ -18,7 +18,6 @@ Trạng thái nghiệm thu hiện tại và các quyết định ngày 21/11 n�
 
 ### Định nghĩa "hoàn thành giai đoạn 1" (Definition of Done)
 - [x] `make up && make demo` dựng toàn bộ hạ tầng và chạy pipeline thật (Kafka → Bronze → Silver → Gold → Postgres → Dashboard) trên máy mới, không cần sửa tay.
-- [~] Có **1.033.036 dòng giao dịch lịch sử phân biệt** đã qua kiểm tra MinIO, Spark và SQL. Còn kiểm chứng đường Kafka và dashboard cho nguồn này.
 - [x] Chạy lại bất kỳ job nào **không làm trùng hoặc sai** dữ liệu (idempotent).
 - [x] Có báo cáo benchmark (throughput, latency, thời gian ETL theo kích thước dữ liệu).
 - [x] Có integration test chạy trên Docker và CI xanh.

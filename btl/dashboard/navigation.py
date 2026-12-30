@@ -23,8 +23,6 @@ def page_groups():
                 ),
                 ("advice", page("14_Advice.py", "Tư vấn mua hàng", "shopping_cart", "advice")),
                 ("time-machine", page("15_Time_Machine.py", "Cỗ máy thời gian", "history", "time-machine")),
-                ("review-network", page("16_Review_Network.py", "Mạng đánh giá ảo", "hub", "review-network")),
-                ("ask", page("17_Ask_Buyers.py", "Hỏi người đã mua", "forum", "ask")),
                 ("search", page("11_Search.py", "Tìm kiếm", "search", "search")),
                 ("products", page("3_Products.py", "Sản phẩm", "shopping_bag", "products")),
                 ("reviews", page("4_Reviews.py", "Đánh giá", "star", "reviews")),
@@ -38,10 +36,6 @@ def page_groups():
             [
                 ("overview", page("1_Overview.py", "Tổng quan phân tích", "pie_chart", "overview")),
                 ("basic", page("9_Basic_Analytics.py", "Phân tích cơ bản", "bar_chart", "basic-analytics")),
-                (
-                    "retail-history",
-                    page("13_Retail_History.py", "Giao dịch lịch sử", "receipt_long", "retail-history"),
-                ),
             ],
         ),
         (

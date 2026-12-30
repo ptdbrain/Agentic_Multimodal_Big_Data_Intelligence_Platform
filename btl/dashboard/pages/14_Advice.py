@@ -6,13 +6,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from dashboard import advice, insights, ui
-from dashboard.navigation import page_groups
+from dashboard import advice, ui
 
 ui.setup_page("Tư vấn mua hàng", "Chọn sản phẩm để biết nên mua, nên chờ hay nên cẩn thận, kèm lý do.", "advice")
 with ui.warehouse() as db:
     products, reviews, results = advice.load(db)
-    dataset = db.context.resolve("products").id if hasattr(db, "context") else None
 if products.empty:
     ui.empty_state(
         "Chưa có sản phẩm", "Chọn bộ dữ liệu khác trong mục Nguồn dữ liệu ở thanh bên trái.", "shopping_cart"
@@ -84,15 +82,6 @@ if cheaper:
     saving = price["current"] - results[best]["price"]["current"]
     reasons.append(("info", f"{places[best]} đang rẻ hơn {ui.number(saving)} {currency}."))
 
-ring = insights.ring_notice(dataset, current)
-if ring is not None:
-    clean = (
-        "" if pd.isna(ring["stars_without"]) else f" Bỏ chúng ra, điểm là {ui.number(ring['stars_without'], 1)} sao."
-    )
-    reasons.append(
-        ("bad", f"{ui.number(ring['ring_reviews'])} đánh giá đến từ một nhóm tài khoản viết giống nhau.{clean}")
-    )
-
 label, icon, meaning = advice.VERDICTS[result["verdict"]]
 facts = " · ".join(str(product[n]) for n in ("brand", "category") if pd.notna(product.get(n)))
 icons = {"good": "check_circle", "bad": "error", "info": "info"}
@@ -112,11 +101,6 @@ st.markdown(
     + "</ul></div>",
     unsafe_allow_html=True,
 )
-if ring is not None:
-    network = next(page for _, pages in page_groups() for key, page in pages if key == "review-network")
-    st.page_link(
-        network, label="Xem nhóm tài khoản này", icon=":material/hub:", query_params={"ring": f"{ring['ring_id']:.0f}"}
-    )
 link = str(product.get("source_url") or "")
 if product.get("source_group") == "simulation":
     st.caption("Đây là ví dụ minh họa: sản phẩm, giá và đánh giá do hệ thống tạo ra, không dùng để mua hàng thật.")

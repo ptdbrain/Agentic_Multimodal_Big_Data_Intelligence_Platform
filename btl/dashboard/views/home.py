@@ -281,19 +281,13 @@ def _advice_lists(products, results):
                 ui.empty_state("Chưa có sản phẩm nào", "Danh sách sẽ hiện khi có đủ giá và đánh giá.", "shopping_cart")
 
 
-def _features(routes):
-    """The three questions this site answers that a shop does not."""
-    for column, (key, icon, title, text) in zip(
-        st.columns(3),
-        (
-            ("time-machine", "history", "Cỗ máy thời gian", "Quay về ngày cũ, xem hệ thống khuyên đúng hay sai."),
-            ("review-network", "hub", "Mạng đánh giá ảo", "Tìm nhóm tài khoản cùng nhau khen hoặc chê."),
-            ("ask", "forum", "Hỏi người đã mua", "Đặt câu hỏi, đếm người khen và người chê."),
-        ),
-    ):
-        with column, ui.card(f"feature-{key}"), st.container(key=f"open-feature-{key}"):
-            st.markdown(ui.item_row_html(icon, title, text), unsafe_allow_html=True)
-            st.page_link(routes[key], label=f"Mở {title}", width="stretch")
+def _time_machine(routes):
+    with ui.card("feature-time-machine"), st.container(key="open-feature-time-machine"):
+        st.markdown(
+            ui.item_row_html("history", "Cỗ máy thời gian", "Quay về ngày cũ, xem hệ thống khuyên đúng hay sai."),
+            unsafe_allow_html=True,
+        )
+        st.page_link(routes["time-machine"], label="Mở Cỗ máy thời gian", width="stretch")
 
 
 def render_home():
@@ -321,7 +315,7 @@ def render_home():
         recent = latest_reviews(db.read_table("reviews", order_by="review_date", limit=300))
 
     if not products.empty:
-        _features(routes)
+        _time_machine(routes)
         _advice_lists(products, results)
         st.header("Toàn cảnh thị trường", anchor=False)
 

@@ -158,8 +158,6 @@ header[data-testid="stHeader"]{background:transparent}
 .advice-head+.advice-copy{margin-top:1rem}
 .split{height:.7rem;margin-top:1rem;border-radius:999px;overflow:hidden;background:#e76624}
 .split i{display:block;height:100%;background:#00a888}
-.ring-quote{padding:.75rem 0;border-top:1px solid var(--line);color:var(--muted);line-height:1.55}
-.ring-quote b{color:#fff;font-weight:500}
 .platform-table tr.here{background:rgba(124,187,245,.08)}
 .bar-quote{margin-top:.35rem;font-style:italic}
 .row-foot{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:0 0 .8rem 3.4rem;font-variant-numeric:tabular-nums}
