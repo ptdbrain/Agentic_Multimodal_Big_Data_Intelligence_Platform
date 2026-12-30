@@ -29,9 +29,9 @@
   >
   > Biểu đồ bên trái là **giá thật nhóm thu từ Tiki**: một mẫu iPhone 18 Pro Max giữ quanh **40,25 triệu**, ngày 05/12 nhảy lên **46,99 triệu** rồi ngày 08/12 về **39,99 triệu**, tức tăng **6,7 triệu đồng** chỉ trong vài ngày. Ai chỉ nhìn giá đúng ngày 08/12 dễ tưởng mình vừa được giảm rất sâu.
   >
-  > Để thử hệ thống ở quy mô lớn hơn, nhóm tạo thêm **bộ dữ liệu mô phỏng 324 sản phẩm trên 3 sàn**, trong đó **118 trên 324 sản phẩm (36,4%)** được cài biến động giá mạnh. Nhóm luôn ghi rõ số nào là thật, số nào là mô phỏng.
+  > Để thử hệ thống ở quy mô lớn hơn, nhóm tạo thêm **bộ dữ liệu mô phỏng 324 sản phẩm trên 3 sàn**, trong đó **118 trên 324 sản phẩm (36,4%)** có giá cao nhất vượt giá thấp nhất từ 15% trở lên. Nhóm luôn ghi rõ số nào là thật, số nào là mô phỏng.
   >
-  > Không chỉ về giá, khảo sát cho thấy **48%** người tiêu dùng Việt Nam phụ thuộc vào nhận xét trực tuyến trước khi mua, nhưng các nhận xét này rất dễ bị làm nhiễu bởi các đợt đánh giá 1 sao dồn dập (**review bombing**, trong bộ mô phỏng là **65 lượt chỉ trong 1 giờ**) hoặc chất lượng lô hàng sụt giảm đột ngột."
+  > Không chỉ về giá, báo cáo Global Insights 2025 của DoubleVerify cho biết **48%** người tiêu dùng Việt Nam xem đánh giá trực tuyến trước khi mua, nhưng các nhận xét này rất dễ bị làm nhiễu bởi các đợt đánh giá 1 sao dồn dập (**review bombing**, trong bộ mô phỏng là **65 lượt chỉ trong 1 giờ**) hoặc chất lượng lô hàng sụt giảm đột ngột."
 
 ---
 
@@ -77,7 +77,7 @@
   > "Để chứng minh hệ thống thực sự giải quyết được quy mô và tốc độ Big Data trên một cụm 20 container giới hạn dưới 16 GiB RAM, nhóm đã thực hiện các bài đo tải thực nghiệm trên cả 3 chiều 3V:
   > - **Làn 01 — Tải lưu trữ & quét lô (Volume — hơn 1,06 triệu bản ghi):** Hệ thống nén cột Parquet Snappy trên MinIO Data Lake tách theo 9 bucket độc lập và chia partition quét song song trên cụm Spark 2 Worker. Kết quả benchmark Batch ở cả 3 mốc 10 nghìn, 100 nghìn và **1 triệu đánh giá** đạt **0 lần tràn bộ nhớ (0 OOM)** với đỉnh RAM toàn cụm **10,76 GiB**, đối soát khớp 100% hơn 1,03 triệu giao dịch UCI và tốc độ truy vấn kho PostgreSQL đạt **p95 = 13,8 mili-giây**.
   > - **Làn 02 — Tốc độ xử lý luồng (Velocity — 500 bản ghi/giây, cửa sổ ~4 giây):** Kafka KRaft chia phân vùng theo `product_id` kết hợp Spark Streaming chốt cửa sổ 1 phút với Watermark 10 phút. Kết quả đo tải Streaming ở các mức 50, 200 và 500 sự kiện/giây duy trì thông lượng ổn định **479–500 bản/giây** ở mức RAM 7,76 GiB, đối soát khớp 14.520/14.520 đánh giá luồng và gửi thành công **1.513/1.513 webhook** cảnh báo giá.
-  > - **Làn 03 — Hợp nhất đa cấu trúc (Variety — 5 định dạng đồng bộ sang 9 schema SQL & 11 index ES):** Hệ thống quy đổi thống nhất JSON 3 sàn, HTML/JSON-LD từ 938 bài báo, CSV, JSONL và Parquet về cùng chuẩn UTC, tách chính xác 120 bản ghi sai miền vào DLQ và phục vụ tìm kiếm tiếng Việt tức thời."
+  > - **Làn 03 — Hợp nhất đa cấu trúc (Variety — 5 định dạng đồng bộ sang 12 schema SQL & 13 index ES):** Hệ thống quy đổi thống nhất JSON 3 sàn, HTML/JSON-LD từ 938 bài báo, CSV, JSONL và Parquet về cùng chuẩn UTC, tách chính xác 120 bản ghi sai miền vào DLQ và phục vụ tìm kiếm tiếng Việt tức thời."
 
 ---
 
@@ -100,7 +100,7 @@
   > - **Nhánh thời gian thực (đường nét đứt màu cam phía trên):** `Spark Structured Streaming` đọc trực tiếp từ Kafka với cửa sổ 1 phút và Watermark 10 phút, đẩy thẳng kết quả nóng sang PostgreSQL.
   > - **Nhánh xử lý sâu theo lô (ở giữa):** dữ liệu thô lưu bền vững vào tầng **Bronze** trên **MinIO Data Lake**, sau đó `Apache Spark Batch` chuẩn hóa lên tầng **Silver**, kiểm tra Data Quality Gate, tổng hợp các bảng chỉ số ngày ở tầng **Gold** và chạy mô hình Học máy + thống kê.
   >
-  > Toàn bộ kết quả sạch được xuất bản trong một giao dịch ACID sang **PostgreSQL 16**, đồng bộ chỉ mục tìm kiếm sang **Elasticsearch 8.13**, hiển thị trên **Streamlit**, được lập lịch tự động bởi **Apache Airflow** và giám sát sức khỏe liên tục qua **20 luật cảnh báo Prometheus & Grafana**."
+  > Toàn bộ kết quả sạch được xuất bản trong một giao dịch ACID sang **PostgreSQL 16**, đồng bộ chỉ mục tìm kiếm sang **Elasticsearch 8.13**, hiển thị trên **Streamlit**, được lập lịch tự động bởi **Apache Airflow** và giám sát sức khỏe liên tục qua **27 luật cảnh báo Prometheus & Grafana**."
 
 ---
 
@@ -149,7 +149,7 @@
   > - **Thứ nhất — Sụt giảm điểm đánh giá (`RATING_DROP`, 326 sự kiện):** lấy trung bình điểm 7 ngày liền trước trừ đi trung bình ngày hiện tại $\Delta R = R_{7d} - R_t$. Kích hoạt khi tụt từ **0,5 sao trở lên** trên tối thiểu **3 đánh giá/ngày**. Ví dụ MacBook Pro 14 M3 trên Lazada tụt từ 4,50 xuống 1,46 sao ($\Delta R = 3,04$).
   > - **Thứ hai — Biến động giá bất thường (`PRICE_ANOMALY`, 270 sự kiện Gold & 1.513 cảnh báo luồng):** dùng công thức **Z-score loại trừ điểm đang xét** $Z = (P_t - \mu_{nền}) / \sigma_{nền}$ kết hợp khoảng tứ phân vị $\text{IQR} = Q_3 - Q_1$. Việc loại trừ điểm $P_t$ khỏi trung bình nền giúp một cú sốc giá cực đoan không tự làm loãng ngưỡng phát hiện. Kích hoạt khi $|Z| \ge 3,0$ hoặc nằm ngoài $[Q_1 - 1,5\cdot\text{IQR};\; Q_3 + 1,5\cdot\text{IQR}]$.
   > - **Thứ ba — Đánh giá dồn dập theo giờ (`REVIEW_BOMBING`, 2 đợt tấn công):** tính $Z_{1h} = (N_{1h} - \mu_{24h}) / \sigma_{24h}$, kích hoạt khi lưu lượng vượt $\mu_{24h} + 3\sigma$, có từ 5 đánh giá trở lên và điểm trung bình giờ $\le 2,5$ sao — bắt chính xác 2 đợt tấn công 65 đánh giá xấu/giờ.
-  > - **Thứ tư — Học máy không giám sát đa chiều `Isolation Forest` (`ML_ISOLATION_FOREST`, phát hiện 41 sự kiện):** các quy tắc đơn lẻ chỉ nhìn từng chiều riêng rẽ, còn Isolation Forest xét đồng thời véctơ **5 đặc trưng ngày** $x = [n_t,\; R_t,\; \text{tỷ lệ chê},\; \Delta R,\; \text{độ lệch giá}]$ qua **100 cây phân tách ngẫu nhiên Isolation Trees** (cỡ mẫu $\psi \le 256$). Điểm bất thường được tính chuẩn theo công thức $s(x, \psi) = 2^{-E[h(x)] / c(\psi)}$, trong đó $E[h(x)]$ là độ sâu đường đi trung bình để phân tách điểm $x$ và $c(\psi)$ là độ sâu chuẩn hóa của cây nhị phân. Điểm càng bất thường trên nhiều chiều thì càng bị tách rất sớm gần gốc cây ($E[h]$ rất nhỏ $\rightarrow s \ge 0,72$), ví dụ Galaxy S24 Ultra đạt $s = 0,793$ khi vừa sụt giá 82% vừa bị chê 98%."
+  > - **Thứ tư — Học máy không giám sát đa chiều `Isolation Forest` (`ML_ISOLATION_FOREST`, phát hiện 41 sự kiện):** các quy tắc đơn lẻ chỉ nhìn từng chiều riêng rẽ, còn Isolation Forest xét đồng thời véctơ **5 đặc trưng ngày** $x = [\ln(1+n_t),\; R_t,\; \text{tỷ lệ chê},\; \text{mức tụt sao},\; \text{độ lệch giá}]$ qua **100 cây phân tách ngẫu nhiên Isolation Trees** (cỡ mẫu $\psi \le 256$). Điểm bất thường được tính chuẩn theo công thức $s(x, \psi) = 2^{-E[h(x)] / c(\psi)}$, trong đó $E[h(x)]$ là độ sâu đường đi trung bình để phân tách điểm $x$ và $c(\psi)$ là độ sâu chuẩn hóa của cây nhị phân. Điểm càng bất thường trên nhiều chiều thì càng bị tách rất sớm gần gốc cây ($E[h]$ rất nhỏ $\rightarrow s \ge 0,72$), ví dụ Galaxy S24 Ultra đạt $s = 0,793$ khi vừa sụt giá 82% vừa bị chê 98%."
 
 ---
 
@@ -191,20 +191,20 @@
 - **Thao tác:** Chỉ khung bên trái (`Ví dụ 01 — Galaxy S24 Ultra`) với 2 cột đỏ ngày `21/12` và 4 thẻ hội tụ cảnh báo bên dưới; sau đó chuyển sang khung bên phải (`Ví dụ 02 — >1 triệu giao dịch Online Retail II`) chỉ hai đỉnh đỏ `1,42` và `1,46` triệu GBP tháng 11.
 - **Lời thoại:**
   > "Từ hệ thống trên, Slide 16 tổng hợp hai ví dụ phân tích ở hai quy mô thời gian — phát hiện sự cố tức thời và phân tích xu hướng dài hạn:
-  > - **Ví dụ 01 (bên trái) là một kịch bản mô phỏng trên sản phẩm Galaxy S24 Ultra (`shopee_p003`):** Vào 14:00 ngày 21/12, lượng đánh giá vọt lên 68 lượt (trong đó có **65 đánh giá 1–2 sao dồn dập trong 1 giờ**), kéo điểm trung bình ngày từ nền 4,50 sao rớt xuống **1,46 sao**, đồng thời giá bán giảm sâu 82% từ 28,15 triệu xuống 5,07 triệu đồng. Ngay lập tức cả 4 phương pháp cùng hội tụ chính xác: `REVIEW_BOMBING` bắt đợt tấn công 65 lượt/giờ, `PRICE_ANOMALY` báo $Z = -17,46$ kèm bắn webhook, `RATING_DROP` báo tụt 2,83 sao, và **Học máy `Isolation Forest`** chấm điểm rủi ro đa chiều cao nhất toàn sàn $s = 0,793$ (tách sớm ngay độ sâu $E[h] = 3,43$).
+  > - **Ví dụ 01 (bên trái) là một kịch bản mô phỏng trên sản phẩm Galaxy S24 Ultra (`shopee_p003`):** Vào 14:00 ngày 21/12, lượng đánh giá trong ngày vọt lên 66 lượt (trong đó có **65 đánh giá 1–2 sao dồn dập trong 1 giờ**), kéo điểm trung bình ngày từ nền 4,22 sao rớt xuống **1,39 sao**, đồng thời giá bán giảm sâu 82% từ 28,15 triệu xuống 5,07 triệu đồng. Ngay lập tức cả 4 phương pháp cùng hội tụ chính xác: `REVIEW_BOMBING` bắt đợt tấn công 65 lượt/giờ, `PRICE_ANOMALY` báo $Z = -17,46$ kèm bắn webhook, `RATING_DROP` báo tụt 2,83 sao, và **Học máy `Isolation Forest`** chấm điểm rủi ro đa chiều cao nhất toàn sàn $s = 0,793$ (tách sớm ngay độ sâu $E[h] = 3,43$).
   > - **Ví dụ 02 (bên phải) là phân tích quy luật mùa vụ dài hạn trên 1.033.036 giao dịch bán lẻ Online Retail II xuyên 604 ngày:** Biểu đồ doanh thu tháng cho thấy quy luật lặp lại rất rõ ở cả hai năm 2010 và 2011 — nhu cầu bắt đầu tăng từ tháng 9 và đạt đỉnh vào **tháng 11** (**1,42 và 1,46 triệu GBP**, gấp đôi các tháng thường). Kết quả này giúp doanh nghiệp chủ động kế hoạch tồn kho sớm từ quý III, còn với người mua, nhóm khuyên đối chiếu lịch sử giá nền 30 ngày trước cao điểm sale cuối năm."
 
 ---
 
 ### Slide 17 — Tổng hợp kết quả đạt được và định hướng mở rộng hệ thống (~1 phút)
-- **Thao tác:** Quét bảng 3 nhóm kết quả đạt toàn diện phía trên, sau đó nhấn mạnh 3 hộp tổng kết bên dưới (`1.170` bài test, hiệu năng cụm `20 dịch vụ / 0 OOM` và khả năng mở rộng ngang).
+- **Thao tác:** Quét bảng 3 nhóm kết quả đạt toàn diện phía trên, sau đó nhấn mạnh 3 hộp tổng kết bên dưới (`1.172` bài test, hiệu năng cụm `20 dịch vụ / 0 OOM` và khả năng mở rộng ngang).
 - **Lời thoại:**
   > "Tổng kết lại toàn bộ đồ án trên Slide 17, hệ thống SentinelAI đã hoàn thành toàn diện cả 3 nhóm mục tiêu đề ra:
   > 1. **Thu thập đa nguồn & bảo mật PII:** xử lý trọn vẹn 20 sản phẩm Tiki thật cùng bộ mô phỏng 324 sản phẩm trên 3 sàn (14.520 đánh giá, 9.720 mức giá), 938 bài viết công nghệ qua 24/24 chu kỳ lịch và hơn 1,03 triệu giao dịch bán lẻ, ẩn danh PII 4 lớp.
   > 2. **Data Lake Medallion, Streaming & Data Lineage:** đối soát khớp 100% dữ liệu qua Kafka – MinIO – Spark – PostgreSQL với tốc độ đọc SQL p95 = 13,8 ms, tự động tách 120 bản ghi lỗi sang DLQ và truy vết SHA-256 hai chiều.
   > 3. **Học máy, tìm kiếm & giao diện 18 trang:** phát hiện 639 bất thường bằng `Isolation Forest` cùng 3 phương pháp thống kê, gửi thành công 1.513/1.513 cảnh báo giá luồng, tìm kiếm tiếng Việt tức thời trên Elasticsearch và trực quan hóa trên 18 trang, có tư vấn mua hàng, tự chấm điểm lời khuyên, tìm tài khoản ảo và hỏi đáp từ đánh giá.
   >
-  > Toàn bộ hệ thống được bảo chứng bởi **1.170 bài kiểm thử tự động đều đạt** (973 Unit và 123 Spark chạy lại ngày 30/12; 73 Docker và 1 Airflow chạy ngày 29/12), vận hành ổn định 20 container không tràn bộ nhớ ở lô 1 triệu dòng, và đã thiết kế tách rời tính toán Spark khỏi lưu trữ MinIO S3 để sẵn sàng mở rộng ngang lên cụm đa máy chủ 24/7, bổ sung khớp nối sản phẩm liên sàn và đặc trưng mùa vụ dài hạn cho mô hình Học máy."
+  > Toàn bộ hệ thống được bảo chứng bởi **1.172 bài kiểm thử tự động đều đạt** (973 Unit, 123 Spark, 75 Docker và 1 Airflow, chạy ngày 30/12 trên GitHub Actions), vận hành ổn định 20 container không tràn bộ nhớ ở lô 1 triệu dòng, và đã thiết kế tách rời tính toán Spark khỏi lưu trữ MinIO S3 để sẵn sàng mở rộng ngang lên cụm đa máy chủ 24/7, bổ sung khớp nối sản phẩm liên sàn và đặc trưng mùa vụ dài hạn cho mô hình Học máy."
 
 ---
 
@@ -259,7 +259,7 @@
 - **Trả lời cốt lõi (ngắn gọn, đúng bản chất Big Data):**
   1. **Chống nghẽn cổ chai & tách rời tốc độ (Decoupling Velocity):** Khi thu thập đồng thời nhiều sàn hoặc khi có đợt bùng phát hàng trăm sự kiện/giây, nếu ghi thẳng vào PostgreSQL sẽ gây khóa bảng (lock contention) và nếu DB bảo trì thì dữ liệu thu được sẽ bị mất. **Kafka** đóng vai trò bộ đệm phân tán chịu tải 479–500 bản/giây và cho phép đọc lại (replay) bất cứ lúc nào.
   2. **Lưu trữ nguyên bản giá rẻ & xử lý hàng triệu dòng (Volume & Reproducibility):** PostgreSQL không phù hợp để lưu hàng triệu JSON/HTML thô và chạy quét toàn bảng tính toán lại lịch sử nhiều lần. **MinIO (Data Lake)** lưu dữ liệu phân tầng **Bronze (JSON gốc bất biến) – Silver/Gold (Parquet nén cột Snappy)**, còn **Apache Spark** đọc song song theo cột và tính toán phân tán không làm ảnh hưởng tới người dùng đang xem Dashboard.
-  3. **Chuyên biệt hóa tầng phục vụ (Polyglot Persistence):** **PostgreSQL 16** mạnh về giao dịch ACID trên các bảng chỉ số tổng hợp ngày (độ trễ đọc p95 = 13,8 ms), trong khi **Elasticsearch 8.13** dùng chỉ mục đảo (Inverted Index) giúp tìm kiếm từ khóa tiếng Việt như `"pin"` trên 14.520 đánh giá trong vài mili-giây mà không cần `LIKE '%pin%'` quét toàn bảng SQL.
+  3. **Chuyên biệt hóa tầng phục vụ (Polyglot Persistence):** **PostgreSQL 16** mạnh về giao dịch ACID trên các bảng chỉ số tổng hợp ngày (độ trễ đọc p95 = 13,8 ms), trong khi **Elasticsearch 8.13** dùng chỉ mục đảo (Inverted Index) giúp tìm kiếm từ khóa tiếng Việt như `"pin"` trên 14.520 đánh giá trong vài đến vài chục mili-giây mà không cần `LIKE '%pin%'` quét toàn bảng SQL.
 
 #### Câu 2: Kiến trúc Medallion (Bronze – Silver – Gold) trong hệ thống khác nhau cụ thể ở điểm nào? Tại sao Bronze lưu JSON còn Silver và Gold lại lưu Parquet?
 - **Trả lời cốt lõi:**
@@ -339,12 +339,12 @@
 #### Câu 12: Hãy giải thích rõ 5 đặc trưng đầu vào và ý nghĩa công thức toán học $s(x, \psi) = 2^{-E[h(x)] / c(\psi)}$ của `Isolation Forest` trong mã nguồn của nhóm?
 - **Trả lời cốt lõi:**
   - **Véctơ 5 đặc trưng ngày cho mỗi cặp `(sản phẩm, ngày)`:**
-    1. $n_t$: Số lượng đánh giá trong ngày;
+    1. $\ln(1+n_t)$: Logarit của số lượng đánh giá trong ngày;
     2. $R_t$: Điểm sao trung bình trong ngày;
     3. $\text{neg\_ratio}_t$: Tỷ lệ đánh giá tiêu cực trong ngày;
-    4. $|\Delta R_t|$: Độ lệch tuyệt đối của điểm ngày so với trung vị lịch sử của chính sản phẩm đó;
+    4. Mức tụt sao: Điểm ngày thấp hơn trung vị của chính sản phẩm đó bao nhiêu (cao hơn thì tính là 0);
     5. $\text{price\_dev}_t$: Độ lệch tương đối của giá bán trong ngày so với mức giá nền của sản phẩm.
-    *(Năm đặc trưng được chuẩn hóa robust z-score bằng trung vị và MAD trước khi đưa vào 100 cây phân tách Isolation Trees).*
+    *(Năm đặc trưng được chuẩn hóa bằng cách trừ trung vị rồi chia cho khoảng tứ phân vị IQR trước khi đưa vào 100 cây phân tách Isolation Trees).*
   - **Nguyên lý & công thức (theo bài báo gốc Liu, Ting & Zhou — ICDM 2008):**
     - Mỗi cây phân tách (*Isolation Tree*) lấy mẫu ngẫu nhiên $\psi = \min(256, N)$ điểm, ở mỗi nút chọn ngẫu nhiên 1 trong 5 đặc trưng và 1 ngưỡng chia ngẫu nhiên giữa `[min, max]` của đặc trưng đó cho tới khi điểm $x$ nằm riêng một nút lá (hoặc chạm chiều cao tối đa $\lceil \log_2 \psi \rceil$).
     - Điểm bất thường nằm tách biệt ở rìa không gian 5 chiều nên chỉ cần **rất ít phép chia đã bị tách riêng** $\Rightarrow$ độ sâu đường đi trung bình qua 100 cây $E[h(x)]$ **rất nhỏ**.
@@ -363,7 +363,7 @@
     1. Trong cùng giao dịch SQL xuất bản tầng Gold, PostgreSQL ghi thêm nhiệm vụ vào bảng `search_jobs`.
     2. Tiến trình `search-worker` đọc `search_jobs`, đọc snapshot SQL `REPEATABLE READ`, tạo một **index mới** gắn mã UUID riêng (ví dụ `sentinel-sim-marketplace-reviews-dff2165...`), nạp toàn bộ 14.520 tài liệu vào và **đối soát khớp cả tổng số lượng lẫn mã băm SHA-256 nội dung qua `_mget`**.
     3. Khi khớp 100%, worker gọi API `_aliases` của Elasticsearch để **chuyển Index Alias đọc** `sentinel-sim-marketplace-reviews-read` từ index cũ sang index mới trong 1 bước duy nhất (zero-downtime).
-    4. Ngay sau đó, hàm `_prune_retired_indices()` tự động quét và xóa toàn bộ các index cũ không còn gắn alias đọc, giữ cụm Elasticsearch luôn gọn nhẹ ở đúng **11 index đang hoạt động**.
+    4. Ngay sau đó, hàm `_prune_retired_indices()` tự động quét và xóa toàn bộ các index cũ không còn gắn alias đọc, giữ cụm Elasticsearch luôn gọn nhẹ ở đúng **13 index đang hoạt động**.
 
 ---
 
@@ -385,7 +385,8 @@
 
 #### Câu 17: Tại sao hệ thống giám sát Prometheus cần tách riêng nguồn chạy theo lịch (scheduled) và nguồn dữ liệu tĩnh (static dataset)?
 - **Trả lời cốt lõi:**
-  - Trong hệ thống có hai loại dataset: các nguồn chạy lịch tự động hằng ngày qua Airflow (cần cảnh báo ngay nếu quá hạn 36 giờ không có dữ liệu mới) và các dataset tĩnh dùng để phân tích sâu hoặc đối chiếu mốc (như `Online Retail II`, `sim-marketplace`). Exporter `serving_exporter.py` xuất chỉ số `sentinel_dataset_scheduled` (`1` hoặc `0`) để 20 luật cảnh báo Prometheus giám sát chặt SLA của nguồn hằng ngày mà không phát sinh cảnh báo giả (*alert fatigue*) trên các tập dữ liệu tĩnh.
+  - Trong hệ thống có hai loại dataset: các nguồn chạy lịch tự động hằng ngày qua Airflow (cần cảnh báo ngay nếu quá hạn 36 giờ không có dữ liệu mới) và các dataset tĩnh dùng để phân tích sâu hoặc đối chiếu mốc (như `Online Retail II`, `sim-marketplace`). Exporter `serving_exporter.py` xuất chỉ số `sentinel_dataset_scheduled` (`1` hoặc `0`) để 27 luật cảnh báo Prometheus giám sát chặt SLA của nguồn hằng ngày mà không phát sinh cảnh báo giả (*alert fatigue*) trên các tập dữ liệu tĩnh.
+  - **Nếu hội đồng hỏi vì sao Airflow đang dừng và có cảnh báo đang bật:** Đợt thu thập theo lịch diễn ra từ 20/11 đến 16/12/2026, đủ dữ liệu thì nhóm dừng Airflow; 19 dịch vụ còn lại vẫn chạy. Các cảnh báo nguồn quá hạn đang bật là đúng thiết kế, vì nguồn đã ngừng cập nhật thật.
 
 #### Câu 18: Nếu mở rộng hệ thống này lên môi trường doanh nghiệp giám sát 100.000 sản phẩm 24/7 trên nhiều sàn thì kiến trúc hiện tại có đáp ứng được không, cần nâng cấp những gì?
 - **Trả lời cốt lõi:**
@@ -414,7 +415,7 @@
 - **Trả lời cốt lõi (trình bày minh bạch đúng 3 cơ chế thực tế đang chạy trong hệ thống):**
   - Hệ thống kết hợp **cả 3 phương thức thu nhận dữ liệu** tương ứng với mục đích thực tế của từng nguồn, và gắn nhãn nguồn gốc (`source_group`, `acquisition_method`) rạch ròi ngay từ đầu vào để người dùng có thể lọc riêng trên thanh bên của Dashboard:
     1. **Thu thập tự động định kỳ trực tiếp từ Internet theo lịch Cron hằng ngày (Scheduled Live Crawling qua Airflow):**
-       - **Sàn Tiki (`tiki.vn`):** Trình thu thập gọi HTTP tới API sản phẩm và đánh giá công khai của Tiki theo lịch **09:00 sáng hằng ngày**, tuân thủ nghiêm `robots.txt`, giới hạn tần suất (`rate-limit`) và tự dừng an toàn nếu gặp mã chặn `403/429` (đã thu thực tế qua 24 chu kỳ lịch với 20 sản phẩm theo dõi thật, 264 đánh giá, 522 mức giá ngày).
+       - **Sàn Tiki (`tiki.vn`):** Trình thu thập gọi HTTP tới API sản phẩm và đánh giá công khai của Tiki theo lịch **09:00 sáng hằng ngày**, tuân thủ nghiêm `robots.txt`, giới hạn tần suất (`rate-limit`) và tự dừng an toàn nếu gặp mã chặn `403/429` (đã thu thực tế qua 18 chu kỳ lịch với 20 sản phẩm theo dõi thật, 264 đánh giá, 522 mức giá ngày).
        - **Trang tin công nghệ (`tinhte.vn`):** Trình thu thập HTML chạy định kỳ lúc **10:00 sáng hằng ngày** tuân thủ `robots.txt`, đã tích lũy **938 bài viết công nghệ thật** qua 24/24 chu kỳ hoàn tất.
     2. **Tải tập dữ liệu chuẩn quốc tế và đưa xuyên qua toàn bộ pipeline để kiểm chứng tải lớn (Benchmark Archive Replay):**
        - Tập **Online Retail II** (**1.067.371 dòng giao dịch bán lẻ thực tế** tại Anh trong 604 ngày) được tải từ kho dữ liệu học thuật **UCI Machine Learning Repository** (`archive.ics.uci.edu/dataset/502`). Điểm quan trọng là nhóm **không nạp tắt file có sẵn vào giao diện**, mà đẩy toàn bộ hơn 1,06 triệu dòng đi qua đầy đủ Kafka → MinIO Bronze → Spark làm sạch, khử 34.335 dòng trùng → xuất **1.033.036 dòng sạch** sang PostgreSQL để kiểm chứng hiệu năng xử lý hàng triệu bản ghi.
@@ -494,7 +495,7 @@
        - `datasets:8003` (`serving_exporter.py`): độ mới phiên dữ liệu `serving_generation`, cờ phân biệt nguồn chạy lịch hằng ngày `sentinel_dataset_scheduled`, hàng đợi lập chỉ mục `search_jobs` và hàng đợi gửi cảnh báo `alert_notifications`.
     2. **Bước 2 — Chủ động kéo dữ liệu định kỳ mỗi 15 giây (`scrape_interval: 15s`) vào kho TSDB:**
        Cứ đúng **15 giây/lần**, máy chủ Prometheus chủ động gọi HTTP `GET /metrics` tới cả 4 exporter và lưu chuỗi số đo theo mốc thời gian vào cơ sở dữ liệu nén nội bộ (**Time-Series Database — TSDB**). Cơ chế **Pull** có ưu điểm vượt trội so với Push ở chỗ: nếu một dịch vụ bị treo cứng hoặc sập container không thể gửi tin đi, chính lượt kéo thất bại của Prometheus sẽ lập tức ghi `up == 0` và phát hiện sự cố ngay!
-    3. **Bước 3 — Tự động đối chiếu 20 luật cảnh báo bằng PromQL mỗi 15 giây (`evaluation_interval: 15s`):**
+    3. **Bước 3 — Tự động đối chiếu 27 luật cảnh báo bằng PromQL mỗi 15 giây (`evaluation_interval: 15s`):**
        Prometheus chạy định kỳ 20 biểu thức kiểm tra trong `alerts.yml` và `datasets-alerts.yml` (kiểm tra dịch vụ sập, điểm DQ tụt dưới ngưỡng, nguồn thu hằng ngày trễ quá SLA 36 giờ, lỗi gửi webhook, đầy ổ đĩa...). Khi một điều kiện vi phạm liên tục vượt khoảng thời gian xác nhận `for:` (giúp lọc bỏ nhiễu chập chờn tức thời), luật chuyển từ trạng thái `Pending` sang **`Firing`**.
     4. **Bước 4 — Bắn cảnh báo qua Alertmanager & Trực quan hóa trên Grafana:**
        Các cảnh báo `Firing` được đẩy sang **Alertmanager (`alertmanager:9093`)** để gom nhóm theo mức độ nghiêm trọng, chống gửi trùng lặp và bắn thông báo HTTP Webhook về đầu thu cảnh báo; đồng thời **Grafana (`http://127.0.0.1:13000`)** truy vấn trực tiếp TSDB của Prometheus bằng ngôn ngữ **PromQL** để hiển thị biểu đồ giám sát toàn bộ 20 dịch vụ theo thời gian thực.
