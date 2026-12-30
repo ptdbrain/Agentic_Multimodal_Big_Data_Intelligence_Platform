@@ -5,7 +5,7 @@
 #   ./demo_truc_tiep.sh status   (Mặc định) Kiểm tra cụm Docker, số liệu & URL
 #   ./demo_truc_tiep.sh stream   Bắn sự kiện trực tiếp vào Kafka -> Spark Streaming & Webhook
 #   ./demo_truc_tiep.sh verify   Đối soát trực tiếp Elasticsearch & Data Lineage SHA-256
-#   ./demo_truc_tiep.sh insights Kết quả Spark của Cỗ máy thời gian, Mạng đánh giá ảo, Hỏi người đã mua
+#   ./demo_truc_tiep.sh insights Kết quả Spark của Cỗ máy thời gian
 # ==============================================================================
 set -euo pipefail
 
@@ -38,9 +38,6 @@ case "${MODE}" in
     echo "  [+] Dịch vụ Docker đang hoạt động : ${RUNNING_CNT} container (mạng nội bộ sentinel-network)"
     if curl -fsS http://127.0.0.1:18502/_stcore/health >/dev/null; then
       echo "  [+] Giao diện Streamlit ${PAGES} trang  : SẴN SÀNG  -> http://127.0.0.1:18502"
-    fi
-    if curl -fsS http://127.0.0.1:13000/api/health >/dev/null; then
-      echo "  [+] Giám sát Prometheus & Grafana : SẴN SÀNG  -> http://127.0.0.1:13000"
     fi
     echo "------------------------------------------------------------------------------"
     docker exec -i "${CONTAINER}" python - <<'PY'
@@ -93,7 +90,7 @@ print(f"  [+] Phát hiện bất thường ({sum(anom.values())})    : {anom}")
 print(f"  [+] Spark Structured Streaming    : {sw_cnt:,} cửa sổ ({int(sw_rev):,} đánh giá đối soát khớp)")
 print(f"  [+] Cảnh báo giá Kafka & Webhook  : {wh_ok:,}/{wh_total:,} webhook đã chuyển phát thành công")
 print(f"  [+] Elasticsearch 8.13            : {es_indices} index hoạt động | tra từ khóa 'pin' -> {es_pin:,} kết quả")
-print(f"  [+] Tin tức công nghệ (tinhte.vn) : {n_art:,} bài viết | Giao dịch bán lẻ UCI: 1,033,036 dòng")
+print(f"  [+] Tin tức công nghệ (tinhte.vn) : {n_art:,} bài viết")
 PY
     echo "------------------------------------------------------------------------------"
     echo "  CÁC ĐƯỜNG DẪN MỞ TRÌNH DUYỆT KHI DEMO TRỰC TIẾP:"
@@ -101,16 +98,12 @@ PY
     echo "    1. Trang chủ                   : http://127.0.0.1:18502"
     page_link "2. Tư vấn mua hàng            " advice 14_Advice.py
     page_link "3. Cỗ máy thời gian           " time-machine 15_Time_Machine.py
-    page_link "4. Mạng đánh giá ảo           " review-network 16_Review_Network.py
-    page_link "5. Hỏi người đã mua           " ask 17_Ask_Buyers.py
     echo "  [Hệ thống phía sau: chọn dữ liệu sim-marketplace]"
-    echo "    6. Cảnh báo                    : http://127.0.0.1:18502/anomalies"
-    echo "    7. Tìm kiếm tiếng Việt (ES)    : http://127.0.0.1:18502/search"
-    echo "    8. Truy vết Data Lineage       : http://127.0.0.1:18502/lineage"
-    echo "    9. Quy trình xử lý             : http://127.0.0.1:18502/pipeline"
-    echo "   10. Luồng Spark Streaming       : http://127.0.0.1:18502/streaming"
-    echo "   11. Hơn 1 triệu giao dịch UCI   : http://127.0.0.1:18502/retail-history"
-    echo "   12. Giám sát hạ tầng Grafana    : http://127.0.0.1:13000"
+    echo "    4. Cảnh báo                    : http://127.0.0.1:18502/anomalies"
+    echo "    5. Tìm kiếm tiếng Việt (ES)    : http://127.0.0.1:18502/search"
+    echo "    6. Truy vết Data Lineage       : http://127.0.0.1:18502/lineage"
+    echo "    7. Quy trình xử lý             : http://127.0.0.1:18502/pipeline"
+    echo "    8. Luồng Spark Streaming       : http://127.0.0.1:18502/streaming"
     echo "=============================================================================="
     ;;
 
@@ -272,7 +265,7 @@ PY
 
   insights)
     echo "=============================================================================="
-    echo "  SENTINELAI — KIỂM CHỨNG LỜI KHUYÊN, TÀI KHOẢN ẢO & CÂU TRẢ LỜI TỪ NGƯỜI MUA"
+    echo "  SENTINELAI — KIỂM CHỨNG LỜI KHUYÊN MUA HÀNG"
     echo "=============================================================================="
     docker exec -i "${CONTAINER}" python - <<'PY'
 from contextlib import closing
@@ -310,24 +303,6 @@ with closing(connect_dataset(reg.datasets["sim-marketplace"])) as conn, conn.cur
 
     advice("gộp cả hai nguồn", [run[0] for run in runs])
     advice("riêng Tiki thật", [run[0] for run in runs if run[1] == "marketplace"])
-    print("  Mạng đánh giá ảo:")
-    for dataset, group, *_ in runs:
-        rings, accounts, count = rows(
-            "SELECT COUNT(DISTINCT ring_id), COUNT(DISTINCT user_id), COUNT(*) FROM shopping_insights.ring_reviews WHERE dataset_id = %s", dataset
-        )[0]
-        print(f"    -> {NAMES.get(group, group):9} : {rings} nhóm | {accounts} tài khoản | {count} đánh giá đáng ngờ")
-    print("------------------------------------------------------------------------------")
-    print("  Hỏi: 'Chơi game có nóng máy không?' (chỉ đếm người ngoài các nhóm đáng ngờ)")
-    for liked, label in ((1, "khen"), (0, "chê")):
-        people = rows(
-            "SELECT COUNT(DISTINCT (dataset_id, review_id)) FROM shopping_insights.review_parts "
-            "WHERE in_ring = 0 AND liked = %s AND 'Nhiệt độ, quạt' = ANY(string_to_array(aspects, '|'))", liked
-        )[0][0]
-        quote = rows(
-            "SELECT part FROM shopping_insights.review_parts WHERE in_ring = 0 AND liked = %s "
-            "AND 'Nhiệt độ, quạt' = ANY(string_to_array(aspects, '|')) AND part ILIKE '%%game%%' ORDER BY day DESC, review_id LIMIT 1", liked
-        )
-        print(f"    -> {people:,} người {label}" + (f", ví dụ: \"{quote[0][0]}\"" if quote else ""))
 PY
     echo "=============================================================================="
     ;;
