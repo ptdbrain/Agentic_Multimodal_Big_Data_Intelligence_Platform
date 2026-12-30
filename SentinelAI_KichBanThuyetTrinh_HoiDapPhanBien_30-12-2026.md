@@ -10,8 +10,8 @@
 
 > **Gợi ý phân vai thuyết trình mượt mà cho nhóm 3 thành viên (hoặc 1 người nói xuyên suốt):**
 > - **Thành viên 1 (Slide 1 → Slide 6 — khoảng 4,5 phút):** Đặt vấn đề thực tế, thách thức dữ liệu thô & hệ quả nghiệp vụ, quy mô dữ liệu đa sàn (>100 sản phẩm/sàn), 5 năng lực cốt lõi và hồ sơ đo tải 3V thực nghiệm trên cụm Docker.
-> - **Thành viên 2 (Slide 7 → Slide 12 — khoảng 5,5 phút):** Quy trình 4 bước end-to-end, kiến trúc tổng thể Medallion + Streaming, vai trò & cách vận hành từng công nghệ, chi tiết xử lý Batch 24.684 bản ghi, xử lý luồng thời gian thực & 4 chốt chặn bảo vệ dữ liệu, công thức toán học của 3 phương pháp thống kê và mô hình Học máy `Isolation Forest`.
-> - **Thành viên 3 (Slide 13 → Slide 19 — khoảng 6 phút):** Giới thiệu giao diện 18 trang, ba chức năng dành cho người mua (Cỗ máy thời gian, Mạng đánh giá ảo, Hỏi người đã mua), hai ví dụ phân tích, kết quả kiểm thử và hướng mở rộng.
+> - **Thành viên 2 (Slide 7 → Slide 12 — khoảng 6,5 phút):** Quy trình 4 bước end-to-end, kiến trúc tổng thể Medallion + Streaming, vai trò & cách vận hành từng công nghệ, chi tiết xử lý Batch 24.684 bản ghi, xử lý luồng thời gian thực & 4 chốt chặn bảo vệ dữ liệu, công thức toán học của 3 phương pháp thống kê và mô hình Học máy `Isolation Forest`.
+> - **Thành viên 3 (Slide 13 → Slide 19 — khoảng 5 phút):** Giới thiệu giao diện 18 trang, ba chức năng dành cho người mua (Cỗ máy thời gian, Mạng đánh giá ảo, Hỏi người đã mua), hai ví dụ phân tích, kết quả kiểm thử và hướng mở rộng.
 
 ---
 
@@ -91,7 +91,7 @@
 
 ---
 
-### Slide 8 — Kiến trúc tổng thể Medallion + Streaming (~1 phút)
+### Slide 8 — Kiến trúc tổng thể Medallion + Streaming (~1 phút 15 giây)
 - **Thao tác:** Chỉ từ cột nguồn bên trái → khối đỏ `Apache Kafka` → tách làm 2 nhánh: nhánh cam nét đứt lên `Spark Structured Streaming` và nhánh xám vào `MinIO (Bronze → Silver → Gold)` + `Spark Batch` → sang `PostgreSQL` → ra `Streamlit` & `Elasticsearch`, cuối cùng chỉ xuống thanh điều phối `Airflow / Prometheus / Docker 20 dịch vụ`.
 - **Lời thoại:**
   > "Đây là sơ đồ kiến trúc chi tiết của toàn bộ 20 dịch vụ container. Các nguồn dữ liệu không bao giờ ghi thẳng vào cơ sở dữ liệu phục vụ mà đi qua **Apache Kafka** để tách rời hoàn toàn tốc độ thu thập khỏi tốc độ xử lý.
@@ -100,20 +100,24 @@
   > - **Nhánh thời gian thực (đường nét đứt màu cam phía trên):** `Spark Structured Streaming` đọc trực tiếp từ Kafka với cửa sổ 1 phút và Watermark 10 phút, đẩy thẳng kết quả nóng sang PostgreSQL.
   > - **Nhánh xử lý sâu theo lô (ở giữa):** dữ liệu thô lưu bền vững vào tầng **Bronze** trên **MinIO Data Lake**, sau đó `Apache Spark Batch` chuẩn hóa lên tầng **Silver**, kiểm tra Data Quality Gate, tổng hợp các bảng chỉ số ngày ở tầng **Gold** và chạy mô hình Học máy + thống kê.
   >
-  > Toàn bộ kết quả sạch được xuất bản trong một giao dịch ACID sang **PostgreSQL 16**, đồng bộ chỉ mục tìm kiếm sang **Elasticsearch 8.13**, hiển thị trên **Streamlit**, được lập lịch tự động bởi **Apache Airflow** và giám sát sức khỏe liên tục qua **27 luật cảnh báo Prometheus & Grafana**."
+  > Toàn bộ kết quả sạch được xuất bản trong một giao dịch ACID sang **PostgreSQL 16**, đồng bộ chỉ mục tìm kiếm sang **Elasticsearch 8.13**, hiển thị trên **Streamlit**, được lập lịch tự động bởi **Apache Airflow** và giám sát sức khỏe liên tục qua **27 luật cảnh báo Prometheus & Grafana**.
+  >
+  > **Vì sao chia ba tầng?** Vì khi sửa cách làm sạch, nhóm chỉ cần chạy lại từ bản gốc ở Bronze mà không phải thu thập lại. Vì sao cần cả hai nhánh? Vì cảnh báo giá cần có trong vài giây, còn thống kê theo ngày cần đủ và đúng."
 
 ---
 
-### Slide 9 — Các công nghệ sử dụng: vai trò và cách vận hành thực tế (~50 giây)
-- **Thao tác:** Điểm nhanh các dòng trọng tâm trong bảng (Kafka, MinIO, Spark, PostgreSQL, Elasticsearch, Airflow).
+### Slide 9 — Các công nghệ sử dụng: vai trò và cách vận hành thực tế (~1 phút 15 giây)
+- **Thao tác:** Bảng trên slide đã ghi cách vận hành, nên chỉ vào từng dòng và nói **vì sao chọn**.
 - **Lời thoại:**
-  > "Trên Slide 9, nhóm trình bày rõ từng công nghệ được sử dụng để làm gì và vận hành cụ thể như thế nào trong hệ thống:
-  > - **Kafka 3.7 (chế độ KRaft không cần ZooKeeper)** chuẩn hóa từng sự kiện thành bản tin JSON kèm mã băm SHA-256 và tự động đẩy bản ghi lỗi sang `Dead-Letter Queue (DLQ)`.
-  > - **MinIO Data Lake (chuẩn S3)** tách riêng từng dataset vào một bucket độc lập, lưu JSON ở Bronze và Parquet nén cột ở Silver/Gold thông qua cơ chế cập nhật qua thư mục tạm staging.
-  > - **Apache Spark 3.5** đảm nhiệm đồng thời cả Batch ETL, kiểm định chất lượng, Structured Streaming và ba phép tính mới cho người mua, trong đó có tìm câu gần giống nhau bằng MinHash LSH. Isolation Forest là phần nhóm tự viết bằng NumPy, chạy trên bảng tổng hợp ngày đã gọn sẵn.
-  > - **PostgreSQL 16** lưu dữ liệu phục vụ theo từng schema độc lập và dùng khóa phân tán Advisory Lock 64-bit chống hai tiến trình ghi đè.
-  > - **Elasticsearch 8.13** nhận việc từ bảng hàng đợi `search_jobs`, chuyển hướng `Index Alias` không gây gián đoạn và tự động xóa các index cũ.
-  > - **Streamlit** mở kết nối chỉ đọc `REPEATABLE READ` để đảm bảo cả 18 trang luôn hiển thị một phiên bản dữ liệu nhất quán."
+  > "Slide 9 trả lời câu hỏi: vì sao nhóm chọn từng công nghệ.
+  > - **Kafka** vì nhiều chương trình cần đọc cùng một luồng dữ liệu, và khi lỗi thì đọc lại được. Hàng đợi thông thường đọc xong là xóa.
+  > - **MinIO** vì lưu được tệp lớn, dùng chuẩn S3 nên sau này chuyển lên đám mây không phải viết lại, và nhẹ hơn HDFS khi chạy trên một máy.
+  > - **Spark** vì một công cụ làm được cả xử lý theo lô lẫn theo luồng, và thêm máy là chạy được dữ liệu lớn hơn.
+  > - **PostgreSQL** vì cập nhật nhiều bảng trong một giao dịch: hoặc xong hết, hoặc giữ nguyên bản cũ.
+  > - **Elasticsearch** vì tìm chữ trong hàng vạn đánh giá rất nhanh, gõ không dấu vẫn ra.
+  > - **Airflow** vì chạy đúng lịch, nhớ từng bước, hỏng ở đâu chạy tiếp từ đó.
+  > - **Streamlit** vì viết giao diện bằng Python, cùng ngôn ngữ với phần xử lý, nên làm nhanh.
+  > - **Prometheus và Grafana** vì tự đo, tự báo khi có dịch vụ hỏng, không cần người ngồi canh."
 
 ---
 
@@ -125,7 +129,9 @@
   > 1. **Trích xuất JSON & chuẩn hóa định dạng:** đọc payload từ JSON Bronze, chuyển các kiểu chuỗi giá khác nhau về số thực, đổi mọi mốc giờ về chuẩn UTC và đưa giá trị khuyết `NaN`/rỗng về `null`, đồng thời vẫn giữ nguyên giá trị gốc tại các cột `*_raw`.
   > 2. **Kiểm tra miền giá trị & cô lập lỗi:** kiểm tra điểm sao thuộc đoạn `[1; 5]`, giá bán dương, đủ khóa thực thể và nhãn nguồn gốc.
   > 3. **Khử trùng trong lô & xuyên lịch sử:** dùng hàm cửa sổ Spark `row_number()` sắp xếp theo thời điểm nhận `ingested_at` giảm dần trên khóa chính để loại bản trùng trong lô rồi hợp nhất với Silver cũ.
-  > 4. **Kiểm tra chất lượng (DQ) & tổng hợp Gold:** khi cả 3 bảng đạt chất lượng **100%**, Spark tổng hợp **17.907 dòng Gold theo ngày** (0 trùng khóa) và phát hiện **639 sự kiện bất thường**."
+  > 4. **Kiểm tra chất lượng (DQ) & tổng hợp Gold:** khi cả 3 bảng đạt chất lượng **100%**, Spark tổng hợp **17.907 dòng Gold theo ngày** (0 trùng khóa) và phát hiện **639 sự kiện bất thường**.
+  >
+  > **Vì sao Silver và Gold lưu Parquet?** Vì Parquet lưu theo cột: Spark cần cột nào chỉ đọc cột đó, nên nhanh và gọn hơn JSON. Bản lỗi được tách riêng chứ không xóa, để còn biết sai ở đâu mà sửa."
 
 ---
 
@@ -138,7 +144,9 @@
   > - **Chốt 01 — Gắn mã vân tay duy nhất cho mỗi bản tin:** mã sự kiện được băm SHA-256 trực tiếp từ nội dung nên mạng có gửi lặp lại nhiều lần thì hệ thống vẫn nhận ra và chỉ tính một lần.
   > - **Chốt 02 — Cất giữ xong xuôi mới báo đã nhận:** chỉ đánh dấu đã đọc trên Kafka sau khi tệp đã nằm an toàn trong MinIO; nếu mất kết nối giữa chừng sẽ tự đọc lại từ đúng chỗ dừng.
   > - **Chốt 03 — Tính xong ở vùng nháp rồi mới hiển thị:** luôn ghi và kiểm định chất lượng ở thư mục tạm trước khi hoán đổi đồng bộ, nên người dùng không bao giờ nhìn thấy bảng dữ liệu đang tính dở.
-  > - **Chốt 04 — Mỗi thời điểm chỉ một luồng cập nhật kho:** dùng khóa lượt ghi độc quyền để hai tiến trình không ghi đè lên nhau; nếu lượt mới gặp lỗi, dữ liệu sạch của phiên trước vẫn được bảo toàn."
+  > - **Chốt 04 — Mỗi thời điểm chỉ một luồng cập nhật kho:** dùng khóa lượt ghi độc quyền để hai tiến trình không ghi đè lên nhau; nếu lượt mới gặp lỗi, dữ liệu sạch của phiên trước vẫn được bảo toàn.
+  >
+  > **Vì sao chỉ chờ tin trễ 10 phút?** Chờ càng lâu thì càng ít mất tin trễ, nhưng càng tốn bộ nhớ. 10 phút là mức nhóm chọn để cân bằng hai điều đó."
 
 ---
 
@@ -149,7 +157,9 @@
   > - **Thứ nhất — Sụt giảm điểm đánh giá (`RATING_DROP`, 326 sự kiện):** lấy trung bình điểm 7 ngày liền trước trừ đi trung bình ngày hiện tại $\Delta R = R_{7d} - R_t$. Kích hoạt khi tụt từ **0,5 sao trở lên** trên tối thiểu **3 đánh giá/ngày**. Ví dụ MacBook Pro 14 M3 trên Lazada tụt từ 4,50 xuống 1,46 sao ($\Delta R = 3,04$).
   > - **Thứ hai — Biến động giá bất thường (`PRICE_ANOMALY`, 270 sự kiện Gold & 1.513 cảnh báo luồng):** dùng công thức **Z-score loại trừ điểm đang xét** $Z = (P_t - \mu_{nền}) / \sigma_{nền}$ kết hợp khoảng tứ phân vị $\text{IQR} = Q_3 - Q_1$. Việc loại trừ điểm $P_t$ khỏi trung bình nền giúp một cú sốc giá cực đoan không tự làm loãng ngưỡng phát hiện. Kích hoạt khi $|Z| \ge 3,0$ hoặc nằm ngoài $[Q_1 - 1,5\cdot\text{IQR};\; Q_3 + 1,5\cdot\text{IQR}]$.
   > - **Thứ ba — Đánh giá dồn dập theo giờ (`REVIEW_BOMBING`, 2 đợt tấn công):** tính $Z_{1h} = (N_{1h} - \mu_{24h}) / \sigma_{24h}$, kích hoạt khi lưu lượng vượt $\mu_{24h} + 3\sigma$, có từ 5 đánh giá trở lên và điểm trung bình giờ $\le 2,5$ sao — bắt chính xác 2 đợt tấn công 65 đánh giá xấu/giờ.
-  > - **Thứ tư — Học máy không giám sát đa chiều `Isolation Forest` (`ML_ISOLATION_FOREST`, phát hiện 41 sự kiện):** các quy tắc đơn lẻ chỉ nhìn từng chiều riêng rẽ, còn Isolation Forest xét đồng thời véctơ **5 đặc trưng ngày** $x = [\ln(1+n_t),\; R_t,\; \text{tỷ lệ chê},\; \text{mức tụt sao},\; \text{độ lệch giá}]$ qua **100 cây phân tách ngẫu nhiên Isolation Trees** (cỡ mẫu $\psi \le 256$). Điểm bất thường được tính chuẩn theo công thức $s(x, \psi) = 2^{-E[h(x)] / c(\psi)}$, trong đó $E[h(x)]$ là độ sâu đường đi trung bình để phân tách điểm $x$ và $c(\psi)$ là độ sâu chuẩn hóa của cây nhị phân. Điểm càng bất thường trên nhiều chiều thì càng bị tách rất sớm gần gốc cây ($E[h]$ rất nhỏ $\rightarrow s \ge 0,72$), ví dụ Galaxy S24 Ultra đạt $s = 0,793$ khi vừa sụt giá 82% vừa bị chê 98%."
+  > - **Thứ tư — Học máy không giám sát đa chiều `Isolation Forest` (`ML_ISOLATION_FOREST`, phát hiện 41 sự kiện):** các quy tắc đơn lẻ chỉ nhìn từng chiều riêng rẽ, còn Isolation Forest xét đồng thời véctơ **5 đặc trưng ngày** $x = [\ln(1+n_t),\; R_t,\; \text{tỷ lệ chê},\; \text{mức tụt sao},\; \text{độ lệch giá}]$ qua **100 cây phân tách ngẫu nhiên Isolation Trees** (cỡ mẫu $\psi \le 256$). Điểm bất thường được tính chuẩn theo công thức $s(x, \psi) = 2^{-E[h(x)] / c(\psi)}$, trong đó $E[h(x)]$ là độ sâu đường đi trung bình để phân tách điểm $x$ và $c(\psi)$ là độ sâu chuẩn hóa của cây nhị phân. Điểm càng bất thường trên nhiều chiều thì càng bị tách rất sớm gần gốc cây ($E[h]$ rất nhỏ $\rightarrow s \ge 0,72$), ví dụ Galaxy S24 Ultra đạt $s = 0,793$ khi vừa sụt giá 82% vừa bị chê 98%.
+  >
+  > **Vì sao cần cả hai loại?** Công thức thống kê nói rõ được lý do cảnh báo, còn Isolation Forest nhìn nhiều dấu hiệu cùng lúc và không cần dữ liệu gán nhãn, thứ mà nhóm không có."
 
 ---
 
@@ -165,25 +175,27 @@
 
 ---
 
-### Slide 14 — Cỗ máy thời gian: lời khuyên có đúng không? (~1 phút 15 giây)
-- **Thao tác:** Chỉ ảnh bên trái theo thứ tự: ngày được chọn → ô `Nên chờ` → ô `Khuyên đúng` → phần nét đứt trên biểu đồ. Sau đó chỉ biểu đồ cột bên phải.
+### Slide 14 — Cỗ máy thời gian: lời khuyên có đúng không? (~40 giây)
+- **Thao tác:** Chỉ ba bước ở bên phải, sau đó chỉ ô `Nên chờ` và ô `Khuyên đúng` trên ảnh.
 - **Lời thoại:**
-  > "Một hệ thống khuyên mua hàng thì phải chứng minh được lời khuyên của mình đúng. Vì vậy nhóm làm **Cỗ máy thời gian**: quay về từng ngày đã qua, chỉ dùng giá đã có đến hết ngày đó để đưa ra lời khuyên, rồi đối chiếu với giá thật sự xảy ra 7 ngày sau.
+  > "**Cỗ máy thời gian** giúp người dùng kiểm tra xem lời khuyên của hệ thống có đáng tin không. Người dùng chọn một sản phẩm và một ngày đã qua. Hệ thống chỉ xem giá đến ngày đó, đưa ra lời khuyên, rồi so với giá những ngày sau.
   >
-  > Ví dụ trên slide là chiếc Dell Inspiron ngày 26/10: hệ thống khuyên **Nên chờ** vì giá đắt hơn thường ngày 21%. Bảy ngày sau giá giảm 31%, chờ thì bớt được hơn 9 triệu đồng.
+  > Trong ví dụ, ngày 26/10 hệ thống khuyên **Nên chờ**. Bảy ngày sau giá giảm 31%, nên lời khuyên này đúng. Đây là sản phẩm mô phỏng, và trang web hiện cả những lần khuyên sai.
   >
-  > Spark tính lại lời khuyên cho **29.682 ngày sản phẩm**. **Nên mua** đúng **84%**, trong khi ngày nào cũng nói 'nên mua' thì chỉ đúng **71%**. **Nên chờ** đúng **52%**, so với đoán bừa là **29%**. Nhóm cũng nói thẳng giới hạn: gần như toàn bộ số này là giá mô phỏng. Dữ liệu Tiki thật mới có **10 lần chấm được**, Nên mua đúng 1 trên 1, Nên chờ đúng 0 trên 9, nên chưa đủ để kết luận về giá ngoài đời."
+  > **Vì sao dùng quy tắc thay vì học máy?** Vì người mua cần biết lý do, và quy tắc so với giá thường ngày thì ai cũng hiểu được."
+- **Nếu hội đồng hỏi tỷ lệ khuyên đúng hoặc cách chấm:** xem Câu 42 và Câu 43.
 
 ---
 
-### Slide 15 — Mạng đánh giá ảo và Hỏi người đã mua (~1 phút)
+### Slide 15 — Mạng đánh giá ảo và Hỏi người đã mua (~45 giây)
 - **Thao tác:** Chỉ ảnh mạng tài khoản bên trái, sau đó chỉ ô câu hỏi và thanh khen chê ở ảnh bên phải.
 - **Lời thoại:**
-  > "Chức năng thứ hai trả lời câu hỏi: những lời khen này có đáng tin không? Spark dùng **MinHash LSH** để tìm các đánh giá có câu chữ gần giống nhau mà không phải so từng cặp. Hai tài khoản được nối với nhau khi viết gần giống nhau trên **ít nhất 3 sản phẩm chung**, mỗi lần cách nhau không quá 2 ngày.
+  > "**Mạng đánh giá ảo** tìm những nhóm tài khoản nghi cùng nhau viết đánh giá ảo. Nếu nhiều tài khoản viết gần giống nhau trên nhiều sản phẩm, hệ thống xếp họ vào một nhóm đáng ngờ. Mỗi cụm trên hình là một nhóm như vậy, trong dữ liệu mô phỏng.
   >
-  > Để kiểm tra, nhóm cài sẵn **5 nhóm với 50 tài khoản ảo** vào dữ liệu mô phỏng. Hệ thống tìm lại **đủ 50 tài khoản và không bắt nhầm người mua thường nào**. Trong 264 đánh giá Tiki thật thì không thấy nhóm nào.
+  > **Hỏi người đã mua** thì trả lời câu hỏi bằng chính lời người mua. Ví dụ hỏi 'Chơi game có nóng máy không?', hệ thống đếm bao nhiêu người khen, bao nhiêu người chê và trích nguyên văn câu họ viết. Không ai nhắc tới thì hệ thống báo là chưa có.
   >
-  > Chức năng thứ ba là **Hỏi người đã mua**: gõ câu hỏi như 'Chơi game có nóng máy không?', hệ thống đếm được **1.363 người khen, 423 người chê** và trích nguyên văn câu họ viết. Nhóm không dùng mô hình sinh văn bản, nên hệ thống không thể tự bịa ra câu trả lời."
+  > **Vì sao dùng MinHash LSH?** Vì so từng cặp đánh giá cần khoảng 130 triệu phép so, còn cách này chỉ so những cặp có khả năng giống nhau."
+- **Nếu hội đồng hỏi thuật toán hoặc kết quả kiểm chứng:** xem Câu 44 và Câu 45.
 
 ---
 
@@ -248,6 +260,96 @@
 ### Nếu còn thời gian hoặc được hỏi về dữ liệu tức thời
 - Chạy `./demo_truc_tiep.sh stream`: gửi 3 đánh giá và 1 mức giá giảm sâu vào Kafka, chờ khoảng nửa phút để thấy Spark Streaming và webhook cập nhật. Lệnh này thêm dữ liệu mô phỏng thật sự vào hệ thống, nên chỉ chạy khi cần.
 - Muốn mở đúng số liệu trên slide 10 đến 13: vào mục Nguồn dữ liệu ở cuối thanh bên trái, chọn "Mô phỏng Tiki, Shopee, Lazada". Trang Xử lý trực tuyến cần nguồn "Mô phỏng cơ bản".
+
+---
+
+## TRA NHANH: VÌ SAO CHỌN KỸ THUẬT NÀY?
+
+> Mỗi mục có hai ý để trả lời trong khoảng 15 giây: **vì sao chọn** và **đánh đổi**. Nêu luôn cái giá phải trả thì câu trả lời đáng tin hơn. Cần nói sâu hơn thì xem câu ghi trong ngoặc.
+
+### Nền tảng
+
+- **Kafka, thay vì ghi thẳng vào cơ sở dữ liệu hoặc dùng RabbitMQ (Câu 1, 24)**
+  - Vì sao chọn: nhận dữ liệu dồn dập mà không làm nghẽn kho; phần ghi Bronze và phần xử lý tức thời cùng đọc một luồng mà không giành tin của nhau; giữ tin lại nên đọc lại được khi lỗi.
+  - Đánh đổi: thêm một dịch vụ phải vận hành. Hiện chỉ có một broker nên chưa chịu được hỏng máy.
+- **Kafka chế độ KRaft**
+  - Vì sao chọn: bỏ được ZooKeeper, bớt một dịch vụ và bớt RAM.
+  - Đánh đổi: trên một máy, broker kiêm luôn vai trò điều khiển; cụm lớn nên tách riêng.
+- **MinIO, thay vì HDFS (Câu 2)**
+  - Vì sao chọn: dùng chuẩn S3, tách nơi lưu khỏi nơi tính, không cần dựng NameNode và DataNode.
+  - Đánh đổi: đổi tên thư mục không tức thời như ổ đĩa thường, nên nhóm phải ghi qua thư mục nháp rồi mới đưa ra dùng (Câu 28).
+- **Ba tầng Bronze, Silver, Gold (Câu 2, 21)**
+  - Vì sao chọn: giữ bản gốc để chạy lại; bản sạch và bản tổng hợp tách riêng nên dễ tìm chỗ sai.
+  - Đánh đổi: cùng một dữ liệu được lưu nhiều lần, tốn thêm ổ đĩa.
+- **Parquet nén Snappy, thay vì CSV hoặc JSON (Câu 23)**
+  - Vì sao chọn: chỉ đọc cột cần dùng, có kiểu dữ liệu rõ ràng, nén và giải nén nhanh.
+  - Đánh đổi: không mở xem trực tiếp bằng trình soạn thảo. Snappy nén ít hơn gzip nhưng đọc nhanh hơn.
+- **Spark, thay vì chỉ dùng Pandas (Câu 37, 40)**
+  - Vì sao chọn: chia việc cho nhiều máy và dùng chung cho cả lô lẫn luồng. Nhóm đã chạy thử đến 1 triệu đánh giá.
+  - Đánh đổi: với 324 sản phẩm thì Pandas cũng đủ và khởi động nhanh hơn. Nhóm chọn Spark cho lúc dữ liệu lớn lên.
+- **Spark Structured Streaming, thay vì Flink (Câu 3)**
+  - Vì sao chọn: dùng lại kiến thức và cụm Spark đang có; độ trễ vài giây là đủ cho bài toán này.
+  - Đánh đổi: Flink có thể phản ứng nhanh hơn, nhưng phải nuôi thêm một cụm riêng.
+- **PostgreSQL, thay vì MongoDB hoặc Cassandra (Câu 1, 8)**
+  - Vì sao chọn: bảng Gold đã gọn, có quan hệ rõ, và cần cập nhật nhiều bảng trong một giao dịch.
+  - Đánh đổi: không hợp để chứa hàng triệu bản ghi thô; phần đó để MinIO giữ.
+- **Elasticsearch, thay vì LIKE trong SQL (Câu 22)**
+  - Vì sao chọn: tra ngược từ chữ ra đánh giá nên không phải quét cả bảng; bỏ dấu tiếng Việt nên gõ không dấu vẫn tìm được.
+  - Đánh đổi: tốn RAM và phải đồng bộ từ PostgreSQL. Chưa tách từ ghép tiếng Việt.
+- **Airflow, thay vì cron (Câu 16)**
+  - Vì sao chọn: biết bước nào xong, bước nào lỗi, và chạy tiếp từ bước lỗi. Dùng LocalExecutor vì chỉ có một máy.
+  - Đánh đổi: nặng hơn cron. Muốn chia việc ra nhiều máy thì phải đổi sang CeleryExecutor hoặc KubernetesExecutor.
+- **Docker Compose, thay vì Kubernetes (Câu 18)**
+  - Vì sao chọn: một tệp cấu hình dựng được cả cụm trên một máy, đúng quy mô đồ án.
+  - Đánh đổi: không tự chuyển dịch vụ sang máy khác khi hỏng.
+- **Streamlit, thay vì React**
+  - Vì sao chọn: viết hoàn toàn bằng Python, nhóm tập trung được vào phần dữ liệu.
+  - Đánh đổi: khó tùy biến giao diện sâu và không hợp khi có rất nhiều người dùng cùng lúc.
+
+### Bảo vệ dữ liệu
+
+- **Mã SHA-256 cho mỗi bản tin, thay vì mã ngẫu nhiên (Câu 6)**
+  - Vì sao chọn: cùng nội dung luôn ra cùng mã, nên gửi lại bao nhiêu lần cũng nhận ra bản trùng.
+  - Đánh đổi: nội dung đổi một ký tự là ra mã khác, nên vẫn phải khử trùng thêm theo khóa chính.
+- **Nhận ít nhất một lần, kèm ghi chống trùng (Câu 6)**
+  - Vì sao chọn: ghi xong mới báo đã đọc thì không mất tin; ghi trùng thì được lọc bỏ. Giao dịch của Kafka không bao được cả MinIO và PostgreSQL.
+  - Đánh đổi: phải tự viết phần chống trùng ở nơi ghi.
+- **Watermark 10 phút (Câu 7)**
+  - Vì sao chọn: cho tin đến trễ được tính vào, mà vẫn xóa được dữ liệu cũ khỏi bộ nhớ.
+  - Đánh đổi: tin trễ hơn 10 phút có thể không vào kết quả tức thời; nhánh xử lý theo lô sẽ tính lại đủ.
+- **Chốt chất lượng 90% hợp lệ và 5% trùng (Câu 25)**
+  - Vì sao chọn: thà hiện dữ liệu cũ mà đúng còn hơn dữ liệu mới mà sai.
+  - Đánh đổi: hai ngưỡng do nhóm đặt và chỉnh được trong cấu hình; đặt quá chặt thì hay phải dừng.
+- **Khóa Advisory Lock và mức đọc REPEATABLE READ (Câu 8, 38)**
+  - Vì sao chọn: khóa để hai chương trình không ghi đè nhau; mức đọc này để mọi số trên một trang thuộc cùng một phiên bản.
+  - Đánh đổi: lượt ghi sau phải chờ hoặc dừng, và người xem thấy số mới sau khi tải lại trang.
+- **Hàng đợi search_jobs và đổi alias (Câu 14)**
+  - Vì sao chọn: dựng xong chỉ mục mới, kiểm tra khớp rồi mới chuyển sang, nên tìm kiếm không bị gián đoạn.
+  - Đánh đổi: có lúc phải chứa cả chỉ mục cũ lẫn mới, và kết quả tìm kiếm cập nhật chậm hơn kho một chút.
+
+### Phát hiện bất thường và hỗ trợ người mua
+
+- **Z-score loại trừ điểm đang xét (Câu 13)**
+  - Vì sao chọn: nếu tính cả giá đột biến vào trung bình thì chính nó làm mờ cảnh báo.
+  - Đánh đổi: cần đủ số ngày giá trước đó; sản phẩm mới thì chưa kết luận được.
+- **IQR đi kèm Z-score (Câu 13)**
+  - Vì sao chọn: tứ phân vị ít bị vài đợt khuyến mãi cũ kéo lệch, nên bù cho chỗ yếu của Z-score.
+  - Đánh đổi: nhạy hơn nên có thể báo nhiều hơn.
+- **Isolation Forest, thay vì Random Forest hoặc mạng nơ-ron (Câu 11, 12)**
+  - Vì sao chọn: không cần nhãn, tính nhẹ, và nhìn được 5 dấu hiệu cùng lúc.
+  - Đánh đổi: không có nhãn nên chưa đo được độ chính xác ngoài thực tế; ngưỡng 0,72 do nhóm chọn.
+- **Tự viết Isolation Forest bằng NumPy (Câu 35)**
+  - Vì sao chọn: bảng tổng hợp ngày chỉ có 7.557 dòng, một tiến trình là đủ, và nhóm giải thích được từng bước.
+  - Đánh đổi: phần này không chạy phân tán. Dữ liệu lớn hơn nhiều thì cần chuyển sang bản chạy trên Spark.
+- **MinHash LSH, thay vì so từng cặp (Câu 44)**
+  - Vì sao chọn: tránh khoảng 130 triệu phép so, và Spark có sẵn.
+  - Đánh đổi: là phép tính gần đúng; kẻ gian viết mỗi câu một kiểu thì có thể bỏ sót.
+- **Quy tắc so với trung vị 30 ngày để tư vấn (Câu 41)**
+  - Vì sao chọn: trung vị không bị vài ngày giá lạ kéo lệch, và luôn nêu được lý do cho người mua.
+  - Đánh đổi: không dự báo được giá tương lai, nên nhóm làm Cỗ máy thời gian để kiểm tra lại lời khuyên.
+- **Đếm và trích nguyên văn, thay vì dùng mô hình ngôn ngữ (Câu 45)**
+  - Vì sao chọn: không bịa câu trả lời, và người xem kiểm tra được từng câu trích.
+  - Đánh đổi: chỉ hiểu những chủ đề và từ khóa đã khai báo.
 
 ---
 
